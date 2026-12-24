@@ -25,21 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      # .gitattributes checks *.ps1 out with CRLF on every OS, so this is the same file a
+      # .gitattributes checks *.cmd out with CRLF on every OS, so this is the same file a
       # Windows clone gets.
-      # GitHub turns '&' in a download's file name into '.', so the script is attached as
-      # winGG10-11.ps1, the repository's name. Same bytes, same hash: the script does not
-      # depend on its own file name.
       - name: Attach the script and its SHA256
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          asset='winGG10-11.ps1'
-          cp -- 'winGG10&11.ps1' "$asset"
+          asset='winGG10-11.cmd'
           hash=$(sha256sum -- "$asset" | cut -d' ' -f1)
           printf '%s  %s\n' "$hash" "$asset" > SHA256SUMS.txt
-          printf 'SHA256 of %s:\n\n    %s\n\nCheck it with:\n\n    Get-FileHash -Algorithm SHA256 %s\n\nIt is winGG10&11.ps1 from the repository under a name GitHub allows. Renaming it back does not change the hash.\n' \
+          printf 'SHA256 of %s:\n\n    %s\n\nCheck it with:\n\n    Get-FileHash -Algorithm SHA256 %s\n' \
               "$asset" "$hash" "'.\\$asset'" > notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Made on the website: keep its notes, add the hash once.

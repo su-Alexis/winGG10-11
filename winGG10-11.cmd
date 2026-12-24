@@ -1,4 +1,16 @@
-﻿############################################################################################################################################################################################################################################################################
+<# :
+@echo off
+setlocal DisableDelayedExpansion
+rem  One file, two readers. Windows runs these lines, PowerShell sees them as a comment.
+rem  They hand this same file to Windows PowerShell 5.1. A fresh PC refuses every .ps1, so
+rem  the bypass is given to this one run and no setting is changed.
+rem  To work on it in PowerShell ISE, save a copy with the ending .ps1.
+set "WINGG_SELF=%~f0"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command ". ([scriptblock]::Create([IO.File]::ReadAllText($env:WINGG_SELF)))"
+if errorlevel 1 pause
+exit /b
+#>
+############################################################################################################################################################################################################################################################################
 ############################################################################################################################################################################################################################################################################
 ##|/////
 ##|////
@@ -1277,14 +1289,19 @@ Function Remove-WorkFolder {
 }
 
 Function Start-Elevated {
-    #Starts this script again as administrator, under Windows PowerShell 5.1. Bypass counts for that
-    #one process and changes no setting. -NoExit keeps the new window open when the script stops
-    #early, so the reason can be read; a finished run ends the process itself (Close-ScriptWindow).
-    #If you say no to the Windows prompt, the reason stays on screen here.
+    #Starts this same file again as administrator. The first lines of the file do the rest, and
+    #they keep the new window open when the script stops early, so the reason can be read.
+    #A copy saved as .ps1 has no such lines running, so it gets the bypass and -NoExit here.
+    #If you say no to the Windows prompt, the reason stays on screen in this window.
     #Full path, not "powershell.exe": the name is looked up through App Paths and PATH, and the
     #per-user entries of both are writable without elevation.
     try {
-        Start-Process $script:WinPSExe -ArgumentList ("-NoProfile -NoExit -ExecutionPolicy Bypass -File `"{0}`"" -f $PSCommandPath) -Verb RunAs -ErrorAction Stop
+        if ($PSCommandPath) {
+            Start-Process $script:WinPSExe -ArgumentList ("-NoProfile -NoExit -ExecutionPolicy Bypass -File `"{0}`"" -f $PSCommandPath) -Verb RunAs -ErrorAction Stop
+        }
+        else {
+            Start-Process $script:CmdExe -ArgumentList ('/d /s /c ""{0}""' -f $env:WINGG_SELF) -Verb RunAs -ErrorAction Stop
+        }
     }
     catch {
         Write-Host "  Could not start as administrator: $($_.Exception.Message)" -ForegroundColor Red
