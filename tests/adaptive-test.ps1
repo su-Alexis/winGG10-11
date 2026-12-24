@@ -1,5 +1,5 @@
 # ============================================================================
-#  adaptive-test.ps1   -   tests the ASCII-art reveal in winGG10-11.cmd
+#  adaptive-test.ps1   -   tests the ASCII-art reveal in winGG10&11.ps1
 # ============================================================================
 #  Run it directly. It needs a real console window, makes no system changes,
 #  and only draws to the screen.
@@ -20,7 +20,7 @@
 #  HOW IT AVOIDS LYING
 #  The VT probe, $script:VTIndex, Restore-ConsoleColour, Write-Gradient,
 #  $script:CanAnimate, Show-ArtReveal and Show-ArtCascade below are lifted
-#  VERBATIM from winGG10-11.cmd. A test holding a reimplementation drifts,
+#  VERBATIM from winGG10&11.ps1. A test holding a reimplementation drifts,
 #  keeps passing, and proves nothing - so Test-NoDrift re-parses the script
 #  beside it and fails if these copies no longer match it.
 #
@@ -432,7 +432,7 @@ function Add-Result([string]$name,[string]$expected,[string]$got,[bool]$pass) {
 # the real ones, so staleness becomes a visible failure. Run from somewhere
 # without the script beside it, it reports skipped rather than failing.
 function Test-NoDrift {
-    $src = Join-Path (Split-Path -Parent $PSCommandPath) '..\winGG10-11.cmd'
+    $src = Join-Path (Split-Path -Parent $PSCommandPath) '..\winGG10&11.ps1'
     if (-not (Test-Path -LiteralPath $src)) {
         Add-Result 'lifted code still matches the script' 'match' 'skipped - script not beside test' $true
         return

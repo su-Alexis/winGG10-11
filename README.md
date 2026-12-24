@@ -1,4 +1,4 @@
-# WindowsGG — winGG10-11.cmd
+# WindowsGG — winGG10&11.ps1
 
 A one-shot baselining script for a **freshly installed Windows 10 or 11 gaming
 PC**. It debloats, applies a set of performance and privacy changes, and writes a
@@ -25,9 +25,9 @@ that label, is **not known** - so a future edit could bring it back. It was chec
 again on 2026-10-22 against the file with the ExtraTweaks merge and the refreshed
 blocklist, and still scanned clean, and again on 2026-10-23 for the security-hardening
 update, which changed both embedded `.bat` files. The safety fixes of 2026-12-24 changed
-all three `.bat` files, and the script became one `.cmd`. On GitHub's Windows 11 machine,
-Defender with real-time protection on scanned that file and let all of it load without
-running it. If the script is ever refused at parse time with
+all three `.bat` files. On GitHub's Windows 11 machine, Defender with real-time
+protection on scanned the current file and let all of it load, without running it.
+If the script is ever refused at parse time with
 real-time protection on, that is what happened. See FEATURES.md, KNOWN LIMITS 1.
 
 Beyond that: this script makes **substantial, persistent changes** to a Windows
@@ -57,24 +57,28 @@ Windows 11. If it is gone, run `net-reset-reboot.bat /restore` from the Desktop.
 
 ## How it runs
 
-Double-click `winGG10-11.cmd` and say yes to the administrator prompt. The first window
-closes and the run carries on in a new one. There is no execution policy to set: the
-file starts PowerShell with the bypass for that one run and leaves the PC's own policy
-alone.
+Double-click **`Start-WindowsGG.cmd`**, with the script in the same folder, and say yes
+to the administrator prompt. The first window closes and the run carries on in a new one.
 
-- **Windows may warn about a downloaded copy.** Check its hash first
-  ([below](#verify-your-download)), then right-click it → Properties → **Unblock**.
-  Smart App Control, which some new Windows 11 installs have on, can block a downloaded
-  `.cmd` or `.ps1`
-- **From a terminal:** `.\winGG10-11.cmd`
-- **In PowerShell ISE:** ISE does not run a `.cmd`. Save a copy with the ending `.ps1`,
-  and start ISE as administrator
-- **From a shared or mapped folder,** copy it to the PC first. The administrator window
-  may not see that folder
+A fresh Windows 11 PC refuses every `.ps1`, so right-click → Run with PowerShell only
+flashes a message and closes. The launcher starts the script with the execution policy
+bypassed for that one run, and leaves the PC's own policy alone. It does nothing else.
+
+- **Without the launcher:** in PowerShell, in the script's folder, run
+  `powershell -ExecutionPolicy Bypass -File '.\winGG10&11.ps1'`
+- **In PowerShell ISE:** open the `.ps1` as before. ISE follows the PC's policy, so a
+  fresh PC needs `Set-ExecutionPolicy -Scope Process Bypass` in ISE first
+- **Windows may warn about downloaded files.** Check their hashes first
+  ([below](#verify-your-download)), then right-click → Properties → **Unblock**. Smart
+  App Control, which some new Windows 11 installs have on, can block a downloaded `.cmd`
+  or `.ps1`
+- **From a ZIP,** choose Extract All first. **From a shared or mapped folder,** copy both
+  files to the PC first: the administrator window may not see that folder
 - If the run stops early, the window stays open so you can read why
+
 - Self-elevating: relaunches itself through UAC if it is not already admin
-- Always runs in **Windows PowerShell 5.1**, also when started from PowerShell 7,
-  because the Appx cmdlets do not load in PowerShell 7
+- Hands itself to **Windows PowerShell 5.1** if started from PowerShell 7, because
+  the Appx cmdlets do not load in Core
 - Checks, before it changes anything, that HKCU is really your registry, and stops
   to ask if it is not: started from inside an MSIX app (the Claude desktop app, for
   one) every per-user change would land in that app's private copy, and with
@@ -115,19 +119,24 @@ embedded in this script are what get written to the Desktop.
 ## Verify your download
 
 Each [release](https://github.com/su-Alexis/winGG10-11/releases) has the script
-attached as `winGG10-11.cmd`, with its SHA256 in the release notes and in
-`SHA256SUMS.txt`. Releases up to v2026.10.27 have the older `winGG10-11.ps1`.
+attached as `winGG10-11.ps1`, with its SHA256 in the release notes and in
+`SHA256SUMS.txt`. GitHub does not allow `&` in a download's name, so it is the same file
+under a different name; renaming it back to `winGG10&11.ps1` does not change the hash.
+Releases after v2026.10.27 also have `Start-WindowsGG.cmd`, which finds the script under
+either name.
 Every commit on `main` also has its SHA256 in the summary of its CI run, on the
 [Actions](https://github.com/su-Alexis/winGG10-11/actions) page. Check the file you have:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 '.\winGG10-11.cmd'
+Get-FileHash -Algorithm SHA256 '.\winGG10-11.ps1'     # a release download
+Get-FileHash -Algorithm SHA256 '.\winGG10&11.ps1'     # from a clone
+Get-FileHash -Algorithm SHA256 '.\Start-WindowsGG.cmd'
 ```
 
-The hash must match exactly. It is the hash of the file as git checks it out, with
+The hash must match exactly. Both hashes are of the file as git checks it out, with
 CRLF line endings: the release asset and a `git clone` give those bytes. A "Raw"
-download from GitHub comes with LF line endings, so it hashes differently. Use the
-release or a clone: Windows expects CRLF in a `.cmd`.
+download from GitHub comes with LF line endings, so it hashes differently even though
+it is the same script.
 
 ## Tests
 
@@ -149,13 +158,14 @@ Every push and pull request runs `.github/workflows/ci.yml` on Windows: the scri
 parse under Windows PowerShell 5.1 with no errors, every function must be named in the
 header's function list, PSScriptAnalyzer's security rules must find nothing, and the
 SHA256 of the result is printed in the run's summary. `tests/start-test.ps1` also runs
-there, on Windows 11, Server 2025 and Server 2022: it checks that the file starts with
-no execution policy set, using a small stand-in for the script itself.
+there, on Windows 11, Server 2025 and Server 2022: it checks that the launcher works with
+no execution policy set, using a small stand-in for the script.
 
 ## Requirements
 
 Windows 10 or 11. Administrator rights — it elevates itself. Windows PowerShell
-5.1 does the work, and it is part of Windows.
+5.1 is used for the actual work; starting it from PowerShell 7 is fine, it hands
+itself over.
 
 ## Credits
 

@@ -18,10 +18,10 @@ jobs:
       - name: Parse with Windows PowerShell 5.1
         shell: powershell
         run: |
-          $path = (Resolve-Path -LiteralPath 'winGG10-11.cmd').Path
+          $path = (Resolve-Path -LiteralPath 'winGG10&11.ps1').Path
           $tokens = $null; $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-          foreach ($e in $errors) { Write-Host "::error file=winGG10-11.cmd,line=$($e.Extent.StartLineNumber)::$($e.Message)" }
+          foreach ($e in $errors) { Write-Host "::error file=winGG10&11.ps1,line=$($e.Extent.StartLineNumber)::$($e.Message)" }
           if ($errors.Count) { exit 1 }
           Write-Host "Parse: 0 errors"
 
@@ -29,7 +29,7 @@ jobs:
       - name: Header function list
         shell: powershell
         run: |
-          $path = (Resolve-Path -LiteralPath 'winGG10-11.cmd').Path
+          $path = (Resolve-Path -LiteralPath 'winGG10&11.ps1').Path
           $tokens = $null; $errors = $null
           $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
           $fns = @($ast.EndBlock.Statements |
@@ -39,12 +39,11 @@ jobs:
               Where-Object { $_ -match '^##  [A-Za-z][\w-]+\s{2,}' } |
               ForEach-Object { (($_ -replace '^##  ', '') -split '\s{2,}')[0] })
           $missing = @($fns | Where-Object { $listed -notcontains $_ })
-          foreach ($m in $missing) { Write-Host "::error file=winGG10-11.cmd::$m is not in the header FUNCTION LIST" }
+          foreach ($m in $missing) { Write-Host "::error file=winGG10&11.ps1::$m is not in the header FUNCTION LIST" }
           if ($missing.Count) { exit 1 }
           Write-Host "Header lists all $($fns.Count) functions"
 
       # Security rules only. Style rules (Write-Host and the like) are a choice this script made.
-      # Passed as text: the analyzer only opens files that end in .ps1, .psm1 or .psd1.
       - name: PSScriptAnalyzer security rules
         shell: pwsh
         run: |
@@ -60,17 +59,17 @@ jobs:
               'PSAvoidUsingAllowUnencryptedAuthentication'
               'PSAvoidUsingBrokenHashAlgorithms'
           )
-          $found = @(Invoke-ScriptAnalyzer -ScriptDefinition (Get-Content -LiteralPath 'winGG10-11.cmd' -Raw) -IncludeRule $rules)
-          foreach ($f in $found) { Write-Host "::error file=winGG10-11.cmd,line=$($f.Line)::$($f.RuleName): $($f.Message)" }
+          $found = @(Invoke-ScriptAnalyzer -Path 'winGG10&11.ps1' -IncludeRule $rules)
+          foreach ($f in $found) { Write-Host "::error file=winGG10&11.ps1,line=$($f.Line)::$($f.RuleName): $($f.Message)" }
           if ($found.Count) { exit 1 }
           Write-Host "No security-rule findings"
 
       - name: SHA256
         shell: pwsh
         run: |
-          $h = (Get-FileHash -Algorithm SHA256 -LiteralPath 'winGG10-11.cmd').Hash
+          $h = (Get-FileHash -Algorithm SHA256 -LiteralPath 'winGG10&11.ps1').Hash
           Write-Host "SHA256 $h"
-          "SHA256 of winGG10-11.cmd as checked out (CRLF): ``$h``" >> $env:GITHUB_STEP_SUMMARY
+          "SHA256 of winGG10&11.ps1 as checked out (CRLF): ``$h``" >> $env:GITHUB_STEP_SUMMARY
 
   # Windows 11 itself, and the two Server versions that share code with Windows 10 and 11.
   start:

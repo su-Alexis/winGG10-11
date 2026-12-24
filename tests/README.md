@@ -2,15 +2,15 @@
 
 ## start-test.ps1
 
-Checks that the script starts on a PC with no execution policy set, that its window
-stays open when it stops early, and that colour codes only go to a window that
-understands them. It uses the script's real first lines with a small stand-in after
-them, so WindowsGG itself never runs. It resets the machine's execution policy, so it
-only runs in CI (`.github/workflows/ci.yml`), on Windows 11, Server 2025 and Server 2022.
+Checks that `Start-WindowsGG.cmd` starts the script on a PC with no execution policy
+set, that the window stays open when something goes wrong, and that colour codes only go
+to a window that understands them. A small stand-in takes the script's place, so
+WindowsGG itself never runs. It resets the machine's execution policy, so it only runs
+in CI (`.github/workflows/ci.yml`), on Windows 11, Server 2025 and Server 2022.
 
 ## adaptive-test.ps1
 
-Tests the ASCII-art reveal in `winGG10-11.cmd`.
+Tests the ASCII-art reveal in `winGG10&11.ps1`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\adaptive-test.ps1
@@ -44,7 +44,7 @@ all: ten branch cases, plus two on the VT guard in `Restore-ConsoleColour`.
 
 **It holds no reimplementation.** The VT probe, `$script:VTIndex`,
 `Restore-ConsoleColour`, `Write-Gradient`, `$script:CanAnimate`, `Show-ArtReveal` and
-`Show-ArtCascade` are lifted **verbatim** out of `winGG10-11.cmd`. A test carrying its
+`Show-ArtCascade` are lifted **verbatim** out of `winGG10&11.ps1`. A test carrying its
 own copy of the logic drifts, keeps passing, and proves nothing — so `Test-NoDrift`
 re-parses the script beside it and compares the lifted functions against the real
 ones. If the script changes, the test says `STALE` and names the function, instead of
@@ -72,6 +72,6 @@ failure of the chain.
 
 ### Relifting after a change to the script
 
-The lifted blocks are contiguous regions of `winGG10-11.cmd`. When the script changes,
+The lifted blocks are contiguous regions of `winGG10&11.ps1`. When the script changes,
 copy the current text of those seven regions over the ones in the test, keeping their
 order, then re-run — `Test-NoDrift` confirms you got it right.

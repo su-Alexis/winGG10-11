@@ -1,4 +1,4 @@
-# WindowsGG - winGG10-11.cmd
+# WindowsGG - winGG10&11.ps1
 ## Feature Reference (generation 3)
 
 96 functions | 58 steps  (older counts further down are from the day they were written)
@@ -8,9 +8,10 @@ Target: a freshly reformatted Windows 10/11 gaming PC.
 
 ## HOW IT RUNS
 
-One file, started with a double-click. Its first lines are for cmd and hand the same
-file to Windows PowerShell 5.1; PowerShell sees those lines as a comment (ADDENDUM 11).
-Self-elevating (relaunches through UAC if not already admin).
+Double-click Start-WindowsGG.cmd, beside the script (ADDENDUM 11). The script is
+self-elevating (relaunches through UAC if not already admin), and hands itself
+over to Windows PowerShell 5.1 if started from PowerShell 7 - the Appx cmdlets
+do not load in Core.
 
 Every step goes through one harness, `Invoke-Step`, which:
 
@@ -685,7 +686,7 @@ no arguments.
 
 The script and its three tools are now public repositories:
 
-  winGG10-11            this script, as winGG10-11.cmd (winGG10&11.ps1 until 2026-12-24)
+  winGG10-11            this script, as winGG10&11.ps1
   Windows-Cleanup       cleanup_main.bat
   Network-Stack-Reset   net-reset-reboot.bat
   Network-Refresh       net-reset-lite.bat
@@ -1579,24 +1580,24 @@ own repository describes its changes.
 
 ---
 
-# ADDENDUM 11 - ONE DOUBLE-CLICK (2026-12-24)
+# ADDENDUM 11 - STARTING ON A FRESH PC (2026-12-24)
 
   - WHY. A fresh Windows PC refuses every .ps1 until someone changes the execution
     policy. Windows 11's right-click "Run with PowerShell" is powershell.exe -file with
     no bypass, so it only flashed the refusal and closed. Nothing inside a .ps1 can fix
-    that, because it is refused before its first line runs. Windows Server 2022 still has the
-    older command, which sets a bypass for its own process.
-  - WHAT. The script is now winGG10-11.cmd: still one file, still all PowerShell after
-    the first lines. Those start Windows PowerShell 5.1 with the bypass for this one
-    run. The policy of the PC is not read or changed. The execution policy is a guard
-    against accidents, not a security boundary (Microsoft says so too).
+    that, because it is refused before its first line runs. Windows Server 2022 still
+    has the older command, which sets a bypass for its own process.
+  - LAUNCHER. Start-WindowsGG.cmd starts the script beside it, as winGG10&11.ps1 or
+    winGG10-11.ps1, in Windows PowerShell 5.1 with the bypass for that one run. It does
+    not change the PC's policy. When the script is not there, for example inside a ZIP,
+    it says so and waits. The script still asks for administrator rights.
+    The execution policy guards against accidents; it is not a security boundary.
   - THE WINDOW STAYS OPEN when the run stops early, when Windows refuses to load the
     script, and when you say no to the administrator prompt. A good run closes itself.
   - ISE. The colour codes that showed up as text above the banner are only sent to a
-    window that understands them. At the end of a run ISE is no longer closed. ISE does
-    not run a .cmd: save a copy with the ending .ps1 to work on it there.
+    window that understands them. At the end of a run ISE is no longer closed.
   - TESTED by tests/start-test.ps1 on Windows 11, Server 2025 and Server 2022 with the
-    default policy and a file marked as downloaded. It uses the real first lines with a
-    stand-in after them. Defender, with real-time protection on, let the whole script
-    load. NOT TESTED: the administrator prompt itself, a full run started this way,
-    SmartScreen, and Smart App Control, which can block a downloaded .cmd or .ps1.
+    default policy and files marked as downloaded, with a stand-in for the script.
+    Defender, with real-time protection on, let the whole script load. NOT TESTED: the
+    administrator prompt itself, a full run started this way, SmartScreen, and Smart
+    App Control, which can block a downloaded .cmd or .ps1.
