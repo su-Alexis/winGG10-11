@@ -171,6 +171,7 @@
 ##  NagleAlgoDis                    Nagle's algorithm off per interface
 ##  BlocklistMNNSSM                 write Dan Pollock's hosts blocklist (backs up, atomic swap)
 ##  Set-CloudFlareDNS               1.1.1.1 / 1.0.0.1 on connected PHYSICAL adapters, + IPv6 pair where there is global IPv6
+##                                  (not where DNS was set by hand, and not on a domain)
 ##  NetResetReboot                  runs a private copy of net-reset-reboot.bat /y /none (never reboots)
 ##  EnableDoH                       DNS over HTTPS for the CloudFlare resolvers, IPv4 and IPv6
 ##
@@ -3310,7 +3311,28 @@ Function Set-CloudFlareDNS {
         throw "No connected network adapters found, so no DNS was changed."
     }
 
+    #A domain finds its own servers through its own DNS. Pointed at 1.1.1.1, sign-ins, shares
+    #and group policy stop working.
+    if (Invoke-Silently { (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain }) {
+        Write-Host "  This PC is joined to a domain, which needs its own DNS - nothing changed." -ForegroundColor Yellow
+        return
+    }
+    $CloudFlare = '1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001'
+
     foreach ($Adapter in $Adapters) {
+        #DNS someone set by hand (a Pi-hole, a NAS, another provider) is their choice, so it
+        #stays. The registry value holds only hand-set servers, never ones from the router. The
+        #network reset has just put them back. CloudFlare's own do not count: a second run
+        #still adds the IPv6 pair if IPv6 has arrived since.
+        $mine = @(foreach ($stack in 'Tcpip', 'Tcpip6') {
+            $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$stack\Parameters\Interfaces\$($Adapter.InterfaceGuid)"
+            [string](Invoke-Silently { (Get-ItemProperty -LiteralPath $key -Name NameServer -ErrorAction Stop).NameServer }) -split '[,\s]+' |
+                Where-Object { $_ -and $_ -notin $CloudFlare }
+        })
+        if ($mine.Count) {
+            Write-Host "  $($Adapter.Name) keeps the DNS set by hand: $($mine -join ', ')" -ForegroundColor Yellow
+            continue
+        }
         #ADDED 2026-10-23: IPv6 as well, on any adapter that has a global IPv6 address. Setting
         #IPv4 alone left the router's IPv6 DNS (from RA / DHCPv6) in place next to 1.1.1.1, and
         #whatever went to it went to the ISP in plain text - DNS over HTTPS never saw it. Not

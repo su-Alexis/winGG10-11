@@ -229,9 +229,10 @@ copy's `/verify` finds them after the reboot (ADDENDUM 8).
      every validity test then failed. It now gives up after ten attempts and
      answers "nn" for itself, taking the existing no-reboot branch.
 
-  5. DNS is forced to CloudFlare on every connected physical adapter - IPv6 too
-     where the adapter has a global IPv6 address (ADDENDUM 8). On a network that
-     requires specific DNS this breaks resolution until reverted.
+  5. DNS goes to CloudFlare on every connected physical adapter - IPv6 too where
+     the adapter has a global IPv6 address (ADDENDUM 8). Adapters with DNS set by
+     hand and domain-joined PCs are left alone (ADDENDUM 10). A network that hands
+     out its own DNS by DHCP, for local names, still loses those names.
 
   6. Two of the new security steps can stop an OLD hardware tool: the vulnerable
      driver blocklist (step 41) and the matching ASR rule (step 40) refuse
@@ -1552,5 +1553,7 @@ own repository describes its changes.
   - .NET 3.5 installs with /NoRestart, so DISM cannot stop to ask about a reboot.
   - Nagle's Algorithm is switched off after the network reset, not before it. Both
     write under the same Tcpip key.
+  - DNS set by hand stays. CloudFlare used to replace it on every run, right after the
+    network reset had put it back. A domain-joined PC is left alone completely.
   - AllowCortana=0 was only written if its key existed, which on a clean install it
     does not. Now the key is created.
