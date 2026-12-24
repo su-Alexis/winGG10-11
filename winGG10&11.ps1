@@ -86,6 +86,7 @@
 ##  Set-RegValueNet                 .NET registry write, for '*' keys and empty values
 ##  Add-ShellVerb                   one context-menu entry (New-PathSafeCmd builds its command)
 ##  Set-RegValue                    create the key, then write the value (provider)
+##  Test-ExitCode                   did the .exe that just ran work? If not, the step is PARTIAL
 ##  Invoke-Silently                 run a probe whose failure is a valid answer, off $Error
 ##  Add-RunSkip                     log something left alone on purpose, for the summary too
 ##  Invoke-AsSystem                 run a body as SYSTEM via a one-shot scheduled task
@@ -191,6 +192,7 @@
 ##  SYSTEM / TOOLS:
 ##
 ##  GenSysRestorePoint              restore point - verified, not just attempted
+##  Confirm-RestorePoint            no restore point? stop, unless you type yes
 ##  DISMWinRepair                   CheckHealth, repair only if needed, then sfc /scannow
 ##  Build-DesktopTools              writes the 3 .bat tools + God Mode to the Desktop
 ##  .Net 3.5                        enabled inline from MAIN
@@ -2022,7 +2024,9 @@ Function SystemOpti {
     #/d: skip the HKCU Command Processor AutoRun command (see SECURITY at the top of the logic).
     $null = & $script:CmdExe /d /c "bcdedit /deletevalue useplatformclock 2>nul"
     bcdedit /set disabledynamictick yes
-    Write-Color "Clock Sync has been changed. . . " -ForegroundColor Green -BackgroundColor Black
+    if (Test-ExitCode 'bcdedit disabledynamictick') {
+        Write-Color "Clock Sync has been changed. . . " -ForegroundColor Green -BackgroundColor Black
+    }
     #Tracking that isn't needed. 
     Write-Host "Disabling Network Usage Diagnostics. . ." -ForegroundColor Yellow 
     #FIXED: was Start=1. Service Start semantics are 0=Boot 1=System 2=Automatic 3=Manual 4=Disabled.
@@ -2188,17 +2192,18 @@ Function GenSysRestorePoint {
         }
         Set-ItemProperty -Path $SRKey -Name $FreqName -Value 0 -Type DWord -Force
 
-        #3. Count what exists now, so we can prove a new one turned up.
-        $Before = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count
+        #3. Note the newest one, so we can prove a newer one turned up. By number, not by how
+        #   many there are: when the space for them is full Windows drops the oldest to make
+        #   room, and the count stays the same although the new point is there.
+        $Before = [int64](@(Get-ComputerRestorePoint -ErrorAction SilentlyContinue) | Measure-Object -Property SequenceNumber -Maximum).Maximum
 
         Checkpoint-Computer -Description 'Before the powershell script' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
 
-        $After = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count
-        if ($After -le $Before) {
-            throw "Checkpoint-Computer reported no error, but the restore point count did not increase ($Before -> $After). Assume there is NO rollback point."
+        $Newest = Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Sort-Object SequenceNumber | Select-Object -Last 1
+        if (-not $Newest -or [int64]$Newest.SequenceNumber -le $Before) {
+            throw "Checkpoint-Computer reported no error, but no new restore point turned up (newest is still #$Before). Assume there is NO rollback point."
         }
-
-        $Newest = Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Select-Object -Last 1
+        $script:RestorePointMade = $true
         Write-Host "  Restore point #$($Newest.SequenceNumber) created: $($Newest.Description)" -ForegroundColor Green
     }
     finally {
@@ -2213,6 +2218,26 @@ Function GenSysRestorePoint {
         }
         catch { }
     }
+}
+
+Function Confirm-RestorePoint {
+    #System Restore is the only way back from most of what follows, so a run without a restore
+    #point needs a yes from whoever is watching. No console counts as no.
+    if ($script:RestorePointMade) { return }
+    Write-Host ''
+    Write-Host '  There is NO restore point for this run. The step above says why.' -ForegroundColor Red
+    Write-Host '  Without one there is no way to roll these changes back.' -ForegroundColor Red
+    $answer = $null
+    try { $answer = Read-Host -Prompt '  Type yes to continue without one, anything else to stop' }
+    catch { $answer = $null }
+    if ($answer -ne 'yes') {
+        Write-Host '  Stopped. The Desktop tools were written and System Restore was switched on if it was off. Nothing else changed.' -ForegroundColor Yellow
+        Remove-WorkFolder
+        try { Stop-Transcript | Out-Null } catch { }
+        Start-Sleep 3
+        exit 1
+    }
+    Write-Host '  Continuing without a restore point, at your request.' -ForegroundColor DarkYellow
 }
 
 Function NagleAlgoDis {
@@ -2320,6 +2345,17 @@ Function Set-RegValue {
         New-Item -Path $Path -Force -ErrorAction SilentlyContinue | Out-Null
     }
     New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction SilentlyContinue | Out-Null
+}
+
+Function Test-ExitCode {
+    #Windows PowerShell does not treat a failing .exe as an error, so without this a step whose
+    #DISM or powercfg call failed still reported OK. Recorded in $Error, which is what
+    #Invoke-Step counts, so the step shows PARTIAL and the rest of it still runs.
+    #Call it straight after the .exe. 3010 is "worked, needs a reboot".
+    param([Parameter(Mandatory)][string]$What)
+    if ($LASTEXITCODE -in 0, 3010) { return $true }
+    Write-Error "$What failed with exit code $LASTEXITCODE"
+    return $false
 }
 
 Function Invoke-Silently {
@@ -2854,7 +2890,9 @@ Function ReclaimDiskSpace {
     Write-Host "Disabling hibernation. . ." -ForegroundColor Yellow
     try {
         powercfg -h off
-        Write-Host "  hiberfil.sys released." -ForegroundColor Green
+        #Not an error: plenty of machines (every VM) have no hibernation to switch off.
+        if ($LASTEXITCODE -eq 0) { Write-Host "  hiberfil.sys released." -ForegroundColor Green }
+        else { Write-Host "  Hibernation could not be switched off - this PC may not support it." -ForegroundColor DarkYellow }
     }
     catch { Write-Host "  could not disable hibernation: $($_.Exception.Message)" -ForegroundColor DarkYellow }
 
@@ -3217,11 +3255,16 @@ Function NetResetReboot {
         }
     }
 
+    #3 = a static IP, route or DNS server could not be read first, or did not all go back.
+    if ($code -eq 3) {
+        throw 'Your static network settings need a look: they could not be read, so nothing was reset, or they did not all go back. The newest log in netreset-logs on your Desktop says which. To put saved ones back after the reboot, run net-reset-reboot.bat /restore'
+    }
     if ($code -ne 0) {
         throw "net-reset-reboot.bat exited with code $code - check the netreset-logs folder on your Desktop."
     }
 
     Write-Host "Network stack reset. A reboot is required before it takes effect." -ForegroundColor Green
+    Write-Host "Static IP addresses, routes and DNS servers were saved first and put back." -ForegroundColor Green
     Write-Host "After rebooting you can run:  net-reset-reboot.bat /verify" -ForegroundColor Cyan
 }
 
@@ -3341,6 +3384,7 @@ Function DISMWinRepair {
     if ($NeedsRepair) {
         Write-Host "Repairing system image (this is the slow one). . ." -ForegroundColor Yellow
         dism /online /cleanup-image /restorehealth
+        [void](Test-ExitCode 'DISM /RestoreHealth')
     }
     else {
         Write-Host "  Image is healthy - skipping /RestoreHealth." -ForegroundColor Green
@@ -3364,9 +3408,11 @@ Function Protect-Privacy {
     #Stops Cortana from being used as part of your Windows Search Function
     Write-Host "Stopping Cortana from being used as part of your Windows Search Function" -ForegroundColor Yellow
     $Search = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search"
-    If (Test-Path $Search) {
-        Set-ItemProperty $Search AllowCortana -Value 0 
+    #Created when missing. It is missing on a clean install, so this used to be skipped there.
+    If (!(Test-Path $Search)) {
+        New-Item $Search -Force | Out-Null
     }
+    Set-ItemProperty $Search AllowCortana -Value 0 
 
     #Disables Web Search in Start Menu
     Write-Host "Disabling Bing Search in Start Menu" -ForegroundColor Yellow 
@@ -3679,13 +3725,16 @@ Function HIGHPOWA {
 
     if ($guid) {
         powercfg /setactive $guid
-        Write-Host "  Active plan: Ultimate Performance ($guid)" -ForegroundColor Green
+        if (Test-ExitCode 'powercfg /setactive') {
+            Write-Host "  Active plan: Ultimate Performance ($guid)" -ForegroundColor Green
+        }
     }
     else {
         #Some SKUs will not create it at all. High Performance always exists, and saying so is
         #better than reporting success for something that did not happen.
         Write-Host "  Ultimate Performance unavailable on this build - using High Performance." -ForegroundColor DarkYellow
         powercfg /setactive $highPerf
+        [void](Test-ExitCode 'powercfg /setactive')
     }
 }
 
@@ -18080,6 +18129,11 @@ $script:CleanupMainBat = @'
 setlocal EnableExtensions
 title Windows Cleanup
 
+:: cmd looks in the current folder before System32, so a planted powershell.exe
+:: or taskkill.exe there would be run instead of the real one, as administrator.
+:: This variable switches that lookup off.
+set "NoDefaultCurrentDirectoryInExePath=1"
+
 :: ============================================================
 ::  cleanup.bat - scan, choose, then clean.
 ::
@@ -18096,17 +18150,34 @@ title Windows Cleanup
 :: BEFORE the if block, because cmd expands %...% for a whole block at once.
 set "PSSELF=%~f0"
 set "PSSELF=%PSSELF:'=''%"
-net session >nul 2>&1
+:: fltmc rather than "net session": that one also fails when the Server service
+:: is off, and then the elevated copy relaunches itself forever.
+fltmc >nul 2>&1
 if errorlevel 1 (
     echo Requesting administrator privileges...
     powershell -NoProfile -Command "Start-Process -FilePath '%PSSELF%' -Verb RunAs"
     exit /b
 )
 
+:: Opened straight from a .zip, the script runs from a temporary folder, which
+:: is what it deletes. It would remove itself half way through.
+set "SELFDIR=%~dp0"
+powershell -NoProfile -Command "$me = $env:SELFDIR; foreach ($t in @($env:TEMP, ($env:LOCALAPPDATA + '\Temp'), ($env:SystemRoot + '\Temp'))) { if ($t -and $me.StartsWith($t.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { exit 1 } }; if ($me -like '*\AppData\Local\Temp\*') { exit 1 }; exit 0"
+if errorlevel 1 (
+    echo.
+    echo   This script is running from a temporary folder, probably because it
+    echo   was opened from inside a .zip. That folder is one of the things it
+    echo   deletes. Copy it somewhere else, such as the Desktop, and run it
+    echo   from there. Nothing was changed.
+    echo.
+    pause
+    exit /b
+)
+
 set "LOG=%~dp0cleanup.log"
 :: Keep the log from growing without bound - trim to the last 300 lines past 512 KB
 for %%L in ("%LOG%") do if %%~zL GTR 524288 (
-    powershell -NoProfile -Command "$p='%LOG%'; Get-Content -LiteralPath $p -Tail 300 | Set-Content -LiteralPath ($p + '.tmp'); Move-Item -LiteralPath ($p + '.tmp') -Destination $p -Force" >nul 2>&1
+    powershell -NoProfile -Command "$p=$env:LOG; Get-Content -LiteralPath $p -Tail 300 | Set-Content -LiteralPath ($p + '.tmp'); Move-Item -LiteralPath ($p + '.tmp') -Destination $p -Force" >nul 2>&1
 )
 
 set "PF86=%ProgramFiles(x86)%"
@@ -18119,16 +18190,21 @@ set "TALLY=%~dp0.clnp_tally.tmp"
 set "ROWS=%~dp0.clnp_rows.tmp"
 set "HUNG=%~dp0.clnp_hung.tmp"
 set "HUNGCOUNT=0"
+set "HUNGINFO=0 0"
+set "HUNGPIDS=0"
 set "DAYS=90"
 
 :: Disk Cleanup handlers that start UNTICKED. Everything else starts ticked.
 :: You get a screen to toggle any of them before Disk Cleanup runs.
-::   DownloadsFolder deletes your ENTIRE Downloads folder, not just old files,
-::   which is why it is the one left off by default.
+:: These start unticked because what they delete does not come back:
+::   DownloadsFolder         your ENTIRE Downloads folder, not just old files
+::   Previous Installations  Windows.old, so no going back to the old version
+::   Windows ESD ...         what "Reset this PC" reinstalls Windows from
+::   User file versions      File History's older copies of your own files
 :: "Recycle Bin" is here because this script empties bins itself, honouring
 :: your C:-only / all-drives choice. cleanmgr would ignore that and empty
 :: every drive. Leave it unticked unless you want that.
-set "CMGR_SKIP=DownloadsFolder;Recycle Bin"
+set "CMGR_SKIP=DownloadsFolder;Recycle Bin;Previous Installations;Windows ESD installation files;User file versions"
 
 
 echo.
@@ -18273,10 +18349,16 @@ goto :Finish
 
 :DoDownloads
 echo   Checking Downloads...
-for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "$cut=(Get-Date).AddDays(-[int]$env:DAYS); $b=0; $n=0; foreach ($f in @(Get-ChildItem ($env:USERPROFILE+'\Downloads') -Force -File -EA SilentlyContinue)) { if ($f.LastWriteTime -lt $cut) { $b+=$f.Length; $n++ } }; '{0} files, {1:N1} GB' -f $n, ($b/1GB)"`) do set "DLINFO=%%D"
+call :FindDownloads
+if "%DLROOM%"=="0" (
+    call :Log "Downloads left alone - Windows would delete the files for good there instead of recycling them."
+    goto :DoClean
+)
+for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "$cut=(Get-Date).AddDays(-[int]$env:DAYS); $b=0; $n=0; foreach ($f in @(Get-ChildItem -LiteralPath $env:DLDIR -Force -File -EA SilentlyContinue)) { if ($f.LastWriteTime -lt $cut) { $b+=$f.Length; $n++ } }; '{0} files, {1:N1} GB' -f $n, ($b/1GB)"`) do set "DLINFO=%%D"
 echo.
 echo   Downloads older than %DAYS% days: %DLINFO%
 echo   These go to the Recycle Bin, so you can restore them afterwards.
+echo   Anything that does not fit in the bin is left where it is.
 echo.
 set "CONFIRM="
 set /p "CONFIRM=  Type DELETE to confirm, or press Enter to skip: "
@@ -18395,6 +18477,24 @@ if "%_CD:~3%"=="" (
     call :Log "  REFUSED (drive root): %_CD%"
     goto :eof
 )
+:: A folder can be a link to somewhere else entirely, and any program can turn
+:: one of your own temp folders into one. This runs as administrator, so a link
+:: is refused: the target itself, or any folder above it inside your profile.
+set "_LP=%_CD%"
+:LinkWalk
+set "_LA="
+set "_LN="
+for %%L in ("%_LP%") do set "_LA=%%~aL"
+for %%L in ("%_LP%") do set "_LN=%%~dpL"
+if defined _LA if not "%_LA:l=%"=="%_LA%" (
+    call :Log "  REFUSED (a link, not a real folder): %_LP%"
+    goto :eof
+)
+if not defined _LN goto :LinkDone
+set "_LP=%_LN:~0,-1%"
+if "%_LP:~2%"=="" goto :LinkDone
+if /i not "%_LP%"=="%USERPROFILE%" goto :LinkWalk
+:LinkDone
 for %%X in ("%SystemRoot%" "%SystemRoot%\System32" "%SystemDrive%\Users" "%ProgramFiles%" "%PF86%" "%ProgramData%" "%USERPROFILE%" "%LOCALAPPDATA%" "%APPDATA%") do (
     if /i "%_CD%"=="%%~fX" (
         call :Log "  REFUSED (protected): %_CD%"
@@ -18410,11 +18510,16 @@ if defined _SEEN%PASS%%_KEY% goto :eof
 set "_SEEN%PASS%%_KEY%=1"
 
 if defined DRYRUN (
-    powershell -NoProfile -Command "$i=@(Get-ChildItem -LiteralPath '%_CD%' -Recurse -Force -File -EA SilentlyContinue); $s=0; foreach($f in $i){$s+=$f.Length}; Add-Content -LiteralPath $env:TALLY -Value $s; $r='     {0,-28}{1,10:N1} MB{2,8} files' -f $env:_LBL, ($s/1MB), $i.Count; Add-Content -LiteralPath $env:ROWS -Value $r" >nul 2>&1
+    powershell -NoProfile -Command "$i=@(Get-ChildItem -LiteralPath $env:_CD -Recurse -Force -File -EA SilentlyContinue); $s=0; foreach($f in $i){$s+=$f.Length}; Add-Content -LiteralPath $env:TALLY -Value $s; $r='     {0,-28}{1,10:N1} MB{2,8} files' -f $env:_LBL, ($s/1MB), $i.Count; Add-Content -LiteralPath $env:ROWS -Value $r" >nul 2>&1
     goto :eof
 )
-del /s /f /q "%_CD%\*.*" >nul 2>&1
+:: No /s on del: it would walk into any link inside the folder and delete what
+:: that points at. rd /s takes the subfolders, and removes a link as a link.
+:: /a and the second loop are for hidden files and folders, which plain del and
+:: for /d both skip. The first loop stays for names dir cannot pass on intact.
+del /a /f /q "%_CD%\*" >nul 2>&1
 for /d %%D in ("%_CD%\*") do rd /s /q "%%~fD" >nul 2>&1
+for /f "usebackq eol=| delims=" %%D in (`dir /b /ad "%_CD%" 2^>nul`) do rd /s /q "%_CD%\%%D" >nul 2>&1
 call :Log "  cleaned: %_CD%"
 goto :eof
 
@@ -18496,7 +18601,7 @@ goto :eof
 :CmgrChoose
 :: Interactive tick list. Writes the selection to Disk Cleanup profile 65.
 :: Exit code 2 means skip Disk Cleanup altogether.
-powershell -NoProfile -Command "$base='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'; $names=@(); foreach ($k in Get-ChildItem $base -EA SilentlyContinue) { $names += $k.PSChildName }; [Array]::Sort($names); $skip=@($env:CMGR_SKIP -split ';'); $state=@{}; foreach ($n in $names) { $state[$n] = (-not ($skip -contains $n)) }; $risky=@{}; $risky['DownloadsFolder']='deletes your ENTIRE Downloads folder'; $risky['Recycle Bin']='leave OFF - this script empties bins per your scope'; $risky['Previous Installations']='removes Windows.old, no rollback'; $risky['Windows ESD installation files']='breaks Reset this PC without media'; while ($true) { Clear-Host; Write-Host ''; Write-Host '   DISK CLEANUP - tick what you want removed'; Write-Host '   ---------------------------------------------------------------'; for ($i=0; $i -lt $names.Count; $i++) { $n=$names[$i]; $m='[ ]'; if ($state[$n]) { $m='[X]' }; $note=''; if ($risky.ContainsKey($n)) { $note='   ** ' + $risky[$n] }; Write-Host ('   {0,2} {1} {2}{3}' -f ($i+1), $m, $n, $note) }; Write-Host ''; Write-Host '   numbers = toggle (e.g. 3 or 3,7,12)   A = all on   N = all off   D = defaults'; Write-Host '   S = skip Disk Cleanup entirely'; Write-Host ''; $in=Read-Host '   Press ENTER to run Disk Cleanup with the ticked items, or type a choice'; $t=$in.Trim(); if ($t -eq '') { break }; if ($t -eq 'S' -or $t -eq 's') { exit 2 }; if ($t -eq 'A' -or $t -eq 'a') { foreach ($n in $names) { $state[$n]=$true }; continue }; if ($t -eq 'N' -or $t -eq 'n') { foreach ($n in $names) { $state[$n]=$false }; continue }; if ($t -eq 'D' -or $t -eq 'd') { foreach ($n in $names) { $state[$n] = (-not ($skip -contains $n)) }; continue }; foreach ($part in ($t -split '[,\s]+')) { $num=0; if ([int]::TryParse($part, [ref]$num)) { if ($num -ge 1 -and $num -le $names.Count) { $key=$names[$num-1]; $state[$key] = (-not $state[$key]) } } } }; $on=0; $off=0; try { foreach ($n in $names) { $v=0; if ($state[$n]) { $v=2 }; $null=New-ItemProperty -Path ($base + '\' + $n) -Name StateFlags0065 -Value $v -PropertyType DWord -Force -EA Stop; if ($v -eq 2) { $on++ } else { $off++ } }; Write-Host ('   {0} handlers ticked, {1} left off' -f $on, $off) } catch { Write-Host ('   could not save Disk Cleanup options: ' + $_.Exception.Message); exit 2 }; exit 0"
+powershell -NoProfile -Command "$base='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'; $names=@(); foreach ($k in Get-ChildItem $base -EA SilentlyContinue) { $names += $k.PSChildName }; [Array]::Sort($names); $skip=@($env:CMGR_SKIP -split ';'); $state=@{}; foreach ($n in $names) { $state[$n] = (-not ($skip -contains $n)) }; $risky=@{}; $risky['DownloadsFolder']='deletes your ENTIRE Downloads folder'; $risky['Recycle Bin']='leave OFF - this script empties bins per your scope'; $risky['Previous Installations']='removes Windows.old, no rollback'; $risky['Windows ESD installation files']='breaks Reset this PC without media'; $risky['User file versions']='deletes File History copies of your files'; while ($true) { Clear-Host; Write-Host ''; Write-Host '   DISK CLEANUP - tick what you want removed'; Write-Host '   ---------------------------------------------------------------'; for ($i=0; $i -lt $names.Count; $i++) { $n=$names[$i]; $m='[ ]'; if ($state[$n]) { $m='[X]' }; $note=''; if ($risky.ContainsKey($n)) { $note='   ** ' + $risky[$n] }; Write-Host ('   {0,2} {1} {2}{3}' -f ($i+1), $m, $n, $note) }; Write-Host ''; Write-Host '   numbers = toggle (e.g. 3 or 3,7,12)   A = all on   N = all off   D = defaults'; Write-Host '   S = skip Disk Cleanup entirely'; Write-Host ''; $in=Read-Host '   Press ENTER to run Disk Cleanup with the ticked items, or type a choice'; $t=$in.Trim(); if ($t -eq '') { break }; if ($t -eq 'S' -or $t -eq 's') { exit 2 }; if ($t -eq 'A' -or $t -eq 'a') { foreach ($n in $names) { $state[$n]=$true }; continue }; if ($t -eq 'N' -or $t -eq 'n') { foreach ($n in $names) { $state[$n]=$false }; continue }; if ($t -eq 'D' -or $t -eq 'd') { foreach ($n in $names) { $state[$n] = (-not ($skip -contains $n)) }; continue }; foreach ($part in ($t -split '[,\s]+')) { $num=0; if ([int]::TryParse($part, [ref]$num)) { if ($num -ge 1 -and $num -le $names.Count) { $key=$names[$num-1]; $state[$key] = (-not $state[$key]) } } } }; $on=0; $off=0; try { foreach ($n in $names) { $v=0; if ($state[$n]) { $v=2 }; $null=New-ItemProperty -Path ($base + '\' + $n) -Name StateFlags0065 -Value $v -PropertyType DWord -Force -EA Stop; if ($v -eq 2) { $on++ } else { $off++ } }; Write-Host ('   {0} handlers ticked, {1} left off' -f $on, $off) } catch { Write-Host ('   could not save Disk Cleanup options: ' + $_.Exception.Message); exit 2 }; exit 0"
 if errorlevel 2 set "SKIPCMGR=1"
 goto :eof
 
@@ -18509,23 +18614,41 @@ goto :eof
 for /f "usebackq delims=" %%B in (`powershell -NoProfile -Command "$ds=@($env:BINDRIVES.Trim() -split '\s+'); $done=@(); $skip=@(); foreach ($d in $ds) { if ($d -ne '') { try { Clear-RecycleBin -DriveLetter $d -Force -ErrorAction Stop; $done += $d } catch [System.ComponentModel.Win32Exception] { $done += $d } catch { $skip += $d } } }; if ($done.Count) { '  Recycle Bin permanently emptied on: ' + ($done -join ', ') }; if ($skip.Count) { '  No Recycle Bin on: ' + ($skip -join ', ') }; if (-not $done.Count -and -not $skip.Count) { '  Recycle Bin: no drives in scope' }"`) do call :Log "%%B"
 goto :eof
 
+:FindDownloads
+:: DLDIR  = where Downloads really is (it can be moved in its Properties).
+:: DLROOM = how many bytes its Recycle Bin holds. A file that does not fit is
+:: deleted for good by Windows, without a word, and so is everything when the
+:: bin is switched off or the folder is not on a local disk. 0 means do not
+:: touch it. No size on record: assume 5% of the drive, the low end of what
+:: Windows picks.
+set "DLDIR=%USERPROFILE%\Downloads"
+set "DLROOM=0"
+for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "$k='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'; $d=(Get-ItemProperty -Path $k -EA SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'; if ($d) { [Environment]::ExpandEnvironmentVariables($d) } else { $env:DLDIR }"`) do set "DLDIR=%%D"
+for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "$room=0; try { $v=Get-CimInstance Win32_Volume -EA Stop | Where-Object { $_.DriveLetter -eq $env:DLDIR.Substring(0,2) }; if ($v -and $v.DriveType -eq 3) { $g=([regex]'\{[^}]+\}').Match($v.DeviceID).Value; $q=Get-ItemProperty -Path ('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\'+$g) -EA SilentlyContinue; if ($q.NukeOnDelete -ne 1) { if ($q.MaxCapacity) { $room=[int64]$q.MaxCapacity*1MB } else { $room=[int64]($v.Capacity*0.05) } } } } catch {}; $room"`) do set "DLROOM=%%D"
+goto :eof
+
 :CleanDownloads
 :: Sends old Downloads to the Recycle Bin rather than deleting outright,
-:: so a mistake here is recoverable.
-for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "Add-Type -AssemblyName Microsoft.VisualBasic; $cut=(Get-Date).AddDays(-[int]$env:DAYS); $n=0; $b=0; foreach ($f in @(Get-ChildItem ($env:USERPROFILE+'\Downloads') -Force -File -EA SilentlyContinue)) { if ($f.LastWriteTime -lt $cut) { try { $sz=$f.Length; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f.FullName,'OnlyErrorDialogs','SendToRecycleBin'); $n++; $b+=$sz } catch {} } }; '  Downloads: {0} files ({1:N1} GB) sent to Recycle Bin' -f $n, ($b/1GB)"`) do call :Log "%%D"
+:: so a mistake here is recoverable. Stops short of filling the bin, because
+:: past that point Windows deletes for good.
+for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "Add-Type -AssemblyName Microsoft.VisualBasic; $cut=(Get-Date).AddDays(-[int]$env:DAYS); $room=[int64]$env:DLROOM; $n=0; $b=0; $big=0; foreach ($f in @(Get-ChildItem -LiteralPath $env:DLDIR -Force -File -EA SilentlyContinue)) { if ($f.LastWriteTime -lt $cut) { $sz=$f.Length; if ($b+$sz -gt $room) { $big++; continue }; try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f.FullName,'OnlyErrorDialogs','SendToRecycleBin'); $n++; $b+=$sz } catch {} } }; '  Downloads: {0} files ({1:N1} GB) sent to Recycle Bin' -f $n, ($b/1GB); if ($big) { '  Downloads: {0} files left in place, too big for the Recycle Bin' -f $big }"`) do call :Log "%%D"
 goto :eof
 
 
 :ScanHung
 :: A process only has a meaningful Responding value if it owns a window,
 :: so background services are never counted as hung.
-for /f "usebackq delims=" %%H in (`powershell -NoProfile -Command "$h=@(); foreach ($p in Get-Process) { try { if ($p.MainWindowHandle -ne 0 -and -not $p.Responding) { $h += $p } } catch {} }; $o=@(); foreach ($p in $h) { $o += '     {0,-28}PID {1}' -f $p.ProcessName, $p.Id }; if ($o.Count -eq 0) { $o = @('     none - everything is responding') }; Set-Content -LiteralPath $env:HUNG -Value $o; $h.Count"`) do set "HUNGCOUNT=%%H"
+for /f "usebackq delims=" %%H in (`powershell -NoProfile -Command "$h=@(); foreach ($p in Get-Process) { try { if ($p.MainWindowHandle -ne 0 -and -not $p.Responding) { $h += $p } } catch {} }; $o=@(); foreach ($p in $h) { $o += '     {0,-28}PID {1}' -f $p.ProcessName, $p.Id }; $ids = '0'; if ($h.Count) { $ids = @($h | ForEach-Object { $_.Id }) -join ',' }; if ($o.Count -eq 0) { $o = @('     none - everything is responding') }; Set-Content -LiteralPath $env:HUNG -Value $o; '{0} {1}' -f $h.Count, $ids"`) do set "HUNGINFO=%%H"
+for /f "tokens=1" %%H in ("%HUNGINFO%") do set "HUNGCOUNT=%%H"
+for /f "tokens=2" %%H in ("%HUNGINFO%") do set "HUNGPIDS=%%H"
 goto :eof
 
 :KillHung
 :: Never touches core OS processes. Explorer is allowed but restarted,
 :: since a hung shell is one of the main reasons to run this.
-for /f "usebackq delims=" %%K in (`powershell -NoProfile -Command "$crit=@('System','Idle','Registry','smss','csrss','wininit','winlogon','services','lsass','dwm','fontdrvhost','LogonUI','Memory Compression'); $killed=@(); $shell=$false; foreach ($p in Get-Process) { try { if ($p.MainWindowHandle -ne 0 -and -not $p.Responding) { if ($crit -contains $p.ProcessName) { continue }; $n=$p.ProcessName; Stop-Process -Id $p.Id -Force -EA Stop; $killed += $n; if ($n -eq 'explorer') { $shell=$true } } } catch {} }; if ($shell) { Start-Process explorer.exe }; if ($killed.Count) { '  closed {0}: {1}' -f $killed.Count, ($killed -join ', ') } else { '  nothing could be closed' }"`) do call :Log "%%K"
+:: Only closes what the list on screen showed, and only if it is still hung: an
+:: app that froze a moment ago was never confirmed, and may be saving a file.
+for /f "usebackq delims=" %%K in (`powershell -NoProfile -Command "$crit=@('System','Idle','Registry','smss','csrss','wininit','winlogon','services','lsass','dwm','fontdrvhost','LogonUI','Memory Compression'); $ids=@($env:HUNGPIDS -split ','); $killed=@(); $shell=$false; foreach ($p in Get-Process) { try { if ($ids -contains [string]$p.Id -and $p.MainWindowHandle -ne 0 -and -not $p.Responding) { if ($crit -contains $p.ProcessName) { continue }; $n=$p.ProcessName; Stop-Process -Id $p.Id -Force -EA Stop; $killed += $n; if ($n -eq 'explorer') { $shell=$true } } } catch {} }; if ($shell) { Start-Process explorer.exe }; if ($killed.Count) { '  closed {0}: {1}' -f $killed.Count, ($killed -join ', ') } else { '  nothing could be closed' }"`) do call :Log "%%K"
 goto :eof
 
 :CheckBrowsers
@@ -18564,6 +18687,11 @@ set "SCRIPT=%~f0"
 set "SCRIPTDIR=%~dp0"
 title Windows Network Stack Reset
 
+rem  cmd looks in the current folder before System32, so a planted netsh.exe
+rem  or powershell.exe next to this script would be run instead of the real
+rem  one, as administrator. This variable switches that lookup off.
+set "NoDefaultCurrentDirectoryInExePath=1"
+
 rem =====================================================================
 rem  net-reset-reboot.bat  -  full TCP/IP + Winsock + DNS reset for Windows
 rem
@@ -18571,10 +18699,11 @@ rem  Usage:
 rem    net-reset-reboot.bat [/firewall] [/y] [/force] [/dryrun]
 rem                         [/restart] [/shutdown] [/none]
 rem    net-reset-reboot.bat /verify
+rem    net-reset-reboot.bat /restore
 rem
 rem  Run it with no arguments - double-clicking counts - and it shows a
-rem  three option menu: run the reset, dry run, or verify. Pressing Enter
-rem  picks the reset.
+rem  menu: run the reset, dry run, verify, or put static settings back.
+rem  Pressing Enter picks the reset.
 rem
 rem    /firewall  also reset Windows Firewall to defaults (deletes custom rules)
 rem    /y         skip the "are you sure" prompt
@@ -18587,9 +18716,21 @@ rem    /verify    run ONLY the connectivity checks and append them to the
 rem               last reset log - use this after the reboot to see whether
 rem               anything actually improved. Changes nothing, needs no
 rem               admin rights.
+rem    /restore   put the static IP addresses, routes and DNS servers saved
+rem               by the last reset back on. Only needed if /verify says
+rem               something is missing after the reboot.
 rem
-rem  Statically configured DNS servers are saved before the reset and put
-rem  back afterwards, so custom resolvers survive the process.
+rem  Static IP addresses, gateways, persistent routes and DNS servers are
+rem  saved before the reset, put back afterwards, and checked. The WinHTTP
+rem  proxy is NOT put back - clearing it is one of the steps - but the old
+rem  setting is written to the log.
+rem
+rem  Exit codes, so this can be driven from another script:
+rem      0   finished, or a dry run
+rem      1   cancelled at the confirmation prompt
+rem      2   refused: remote session without /force, or a network folder
+rem      3   static settings could not be read (nothing was changed) or
+rem          could not all be put back - the log says which
 rem
 rem  Files written to netreset-logs\ next to this script:
 rem    netreset_<stamp>.log          the readable step-by-step record
@@ -18598,11 +18739,12 @@ rem                                    netsh -f "netsh-config_<stamp>.txt"
 rem    winsock-catalog_<stamp>.txt   Winsock providers as they were before
 rem                                    the reset removed the third-party ones
 rem    ipreset_<stamp>.log           netsh's own reset logs
-rem    dns-static_<stamp>.txt        your hand-set DNS servers, saved so they
-rem                                    survive the reset. Deleted once they
-rem                                    are put back, and KEPT only if the
-rem                                    restore failed, so you can recover
-rem                                    them by hand.
+rem    static-ip_<stamp>.txt         your static addresses, gateways and
+rem                                    persistent routes. /restore reads it.
+rem    dns-static_<stamp>.txt        your hand-set DNS servers, the same
+rem    firewall_<stamp>.wfw          with /firewall: the firewall policy from
+rem                                    before, restore with
+rem                                    netsh advfirewall import "<file>"
 rem =====================================================================
 
 set "DO_FIREWALL=0"
@@ -18611,7 +18753,9 @@ set "ENDACTION=ask"
 set "DRYRUN=0"
 set "FORCE=0"
 set "VERIFY=0"
+set "RESTORE=0"
 set "NOMENU=0"
+set "RC=0"
 set "STEPNUM=0"
 set "FAILS=0"
 
@@ -18622,6 +18766,7 @@ if /i "%~1"=="/firewall" set "DO_FIREWALL=1"
 if /i "%~1"=="/y"        set "ASSUME_YES=1"
 if /i "%~1"=="/force"    set "FORCE=1"
 if /i "%~1"=="/verify"   set "VERIFY=1"
+if /i "%~1"=="/restore"  set "RESTORE=1"
 if /i "%~1"=="/restart"  set "ENDACTION=restart"
 if /i "%~1"=="/shutdown" set "ENDACTION=shutdown"
 if /i "%~1"=="/none"     set "ENDACTION=none"
@@ -18634,7 +18779,7 @@ goto :parse
 :parsed
 
 rem ---------- menu, shown when double-clicked with no arguments ---------
-rem  Double-clicking passes no arguments, so offer the three things you
+rem  Double-clicking passes no arguments, so offer the things you
 rem  would actually want. Anything given on the command line skips this.
 rem  /nomenu is internal: it is what the elevated copy gets relaunched
 rem  with, so the menu is not shown a second time after the UAC prompt.
@@ -18660,11 +18805,16 @@ echo     [3]  VERIFY               (safe - changes nothing)
 echo          Re-run the connectivity checks after a reboot and add
 echo          the results to the last reset log.
 echo.
+echo     [4]  PUT STATIC SETTINGS BACK
+echo          Only if VERIFY says a static IP, route or DNS server went
+echo          missing. Shows you what it saved and asks first.
+echo.
 set "SEL=1"
-set /p "SEL=  Choose 1, 2 or 3, or press Enter for 1: "
+set /p "SEL=  Choose 1 to 4, or press Enter for 1: "
 if "!SEL!"=="1" ( set "RELAUNCH=/nomenu" & goto :nomenu )
 if "!SEL!"=="2" ( set "DRYRUN=1" & goto :nomenu )
 if "!SEL!"=="3" ( set "VERIFY=1" & goto :nomenu )
+if "!SEL!"=="4" ( set "RESTORE=1" & set "RELAUNCH=/restore" & goto :nomenu )
 echo.
 echo   That was not one of the options. Try again.
 echo.
@@ -18686,9 +18836,15 @@ set "PSSCRIPT=%SCRIPT:'=''%"
 set "PSARGS="
 if defined RELAUNCH set "PSARGS=!RELAUNCH:'=''!"
 
-rem  /verify only reads, and /dryrun only prints, so neither needs elevating
+rem  Mid-reset there is no network, and cmd reads a batch file from disk line
+rem  by line, so a copy on a network share would stop half way through.
+if "%DRYRUN%"=="0" if "%VERIFY%"=="0" if "!SCRIPTDIR:~0,2!"=="\\" goto :unc_abort
+
+rem  /verify only reads, and /dryrun only prints, so neither needs elevating.
+rem  fltmc rather than "net session": that one also fails when the Server
+rem  service is off, and then the elevated copy relaunches itself forever.
 if "%DRYRUN%"=="0" if "%VERIFY%"=="0" (
-    net session >nul 2>&1
+    fltmc >nul 2>&1
     if errorlevel 1 (
         echo Administrator rights are required - re-launching elevated...
         if not defined PSARGS (
@@ -18706,9 +18862,6 @@ if "%DRYRUN%"=="0" if "%VERIFY%"=="0" (
     )
 )
 
-rem elevation drops us in C:\Windows\System32, so go back to the script
-cd /d "%SCRIPTDIR%"
-
 rem ---------- set up logging -------------------------------------------
 set "LOGDIR=%SCRIPTDIR%netreset-logs"
 if not exist "%LOGDIR%" mkdir "%LOGDIR%" 2>nul
@@ -18722,9 +18875,14 @@ del "%LOGDIR%\write.test" 2>nul
 set "STAMP=%RANDOM%"
 for /f "delims=" %%A in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HHmmss"') do set "STAMP=%%A"
 set "LOG=%LOGDIR%\netreset_%STAMP%.log"
+rem  their own names, so /verify never mistakes either for the last reset
+if "%RESTORE%"=="1" set "LOG=%LOGDIR%\netreset-restore_%STAMP%.log"
+if "%DRYRUN%"=="1" set "LOG=%LOGDIR%\netreset-dryrun_%STAMP%.log"
 set "BACKUP=%LOGDIR%\netsh-config_%STAMP%.txt"
 set "DNSBAK=%LOGDIR%\dns-static_%STAMP%.txt"
 set "WSBAK=%LOGDIR%\winsock-catalog_%STAMP%.txt"
+set "STATBAK=%LOGDIR%\static-ip_%STAMP%.txt"
+set "FWBAK=%LOGDIR%\firewall_%STAMP%.wfw"
 
 if "%VERIFY%"=="1" goto :verify_mode
 
@@ -18739,6 +18897,16 @@ if defined SESSIONNAME if /i not "%SESSIONNAME%"=="Console" set "REMOTE=1"
 if defined CLIENTNAME set "REMOTE=1"
 if "%REMOTE%"=="1" if "%FORCE%"=="0" goto :remote_abort
 
+if "%RESTORE%"=="1" goto :restore_mode
+
+rem ---------- find static addresses and routes, before asking -----------
+rem  netsh int ip reset puts every adapter on DHCP. On a machine with a
+rem  static address that is a changed IP at best and no network at worst, so
+rem  look first and say so on the confirmation screen.
+set "HAS_STATIC_IP=0"
+call :capture_static
+if exist "%STATBAK%" for %%F in ("%STATBAK%") do if %%~zF GTR 0 set "HAS_STATIC_IP=1"
+
 rem Only clear when double-clicked. %ALLARGS% is populated when the debloat script
 rem calls this with /y /none - clearing there wipes the scrollback of everything the
 rem script has done up to this point, which is exactly what you want to read afterwards.
@@ -18751,6 +18919,16 @@ echo   This releases your IP, flushes the DNS/NetBIOS/ARP caches and
 echo   resets the TCP/IP, IPv6, Winsock and WinHTTP proxy stacks.
 if "%DO_FIREWALL%"=="1" echo   It will ALSO reset Windows Firewall, deleting custom rules.
 echo.
+if "%HAS_STATIC_IP%"=="1" (
+    echo   Static settings found. They are saved, and put back at the end:
+    call :list_static "%STATBAK%"
+    echo.
+)
+if not "%STATIC_RC%"=="0" (
+    echo   WARNING: could not check for static IP addresses. If you have any,
+    echo   the reset REMOVES them and this script cannot put them back.
+    echo.
+)
 echo   You will have no network connectivity until the machine
 echo   reboots. Save your work first.
 echo.
@@ -18765,8 +18943,10 @@ rem  flag turns that off. Only Y continues, same as before.
 rem  The attempt counter matters: set /p returns an empty string instantly
 rem  when stdin is not a console, which would otherwise spin this loop
 rem  forever if the script were ever driven non-interactively without /y.
-if "%ASSUME_YES%"=="1" goto :confirmed
 if "%DRYRUN%"=="1" goto :confirmed
+rem  /y means nobody is reading the warning above, so do not reset blind
+if "%ASSUME_YES%"=="1" if not "%STATIC_RC%"=="0" goto :static_abort
+if "%ASSUME_YES%"=="1" goto :confirmed
 set "TRIES=0"
 :confirm
 set "YN="
@@ -18795,7 +18975,9 @@ echo.
 echo Saving netsh configuration backup...
 if "%DRYRUN%"=="0" (
     netsh dump > "%BACKUP%" 2>&1
-    if exist "%BACKUP%" (echo      [ ok ] %BACKUP%) else (echo      [FAIL] could not write backup)
+    set "BKSIZE=0"
+    for %%F in ("%BACKUP%") do set "BKSIZE=%%~zF"
+    if !BKSIZE! GTR 0 (echo      [ ok ] !BACKUP!) else (echo      [FAIL] could not write backup)
 ) else (
     echo      netsh dump  ^>  "%BACKUP%"
 )
@@ -18811,9 +18993,18 @@ echo Saving the Winsock provider catalog...
 if "%DRYRUN%"=="0" (
     call :capture_winsock
     echo      [ ok ] !WSCOUNT! providers - winsock-catalog_%STAMP%.txt
-    >>"%LOG%" echo Winsock catalog saved to %WSBAK% - entries: !WSCOUNT!
+    >>"%LOG%" echo Winsock catalog saved to !WSBAK! - entries: !WSCOUNT!
 ) else (
     echo      netsh winsock show catalog  ^>  "%WSBAK%"
+)
+
+rem ---------- note the WinHTTP proxy, because the reset clears it --------
+echo.
+echo Noting the system-wide WinHTTP proxy (the reset clears it)...
+>>"%LOG%" echo WinHTTP proxy before the reset:
+for /f "delims=" %%A in ('netsh winhttp show proxy 2^>nul') do (
+    echo      %%A
+    >>"%LOG%" echo     %%A
 )
 
 rem ---------- remember statically configured DNS servers ----------------
@@ -18826,7 +19017,7 @@ call :capture_dns
 for %%F in ("%DNSBAK%") do if %%~zF GTR 0 set "HAS_STATIC_DNS=1"
 if "%HAS_STATIC_DNS%"=="1" (
     >>"%LOG%" echo Static DNS servers found before reset:
-    for /f "usebackq tokens=1,* delims=|" %%A in ("%DNSBAK%") do (
+    for /f "usebackq tokens=1,2 delims=|" %%A in ("%DNSBAK%") do (
         echo      %%A  ^>  %%B
         >>"%LOG%" echo     %%A = %%B
     )
@@ -18846,17 +19037,14 @@ echo Recording a connectivity baseline...
 set "GW="
 call :find_gateway
 if defined GW (
-    set "CMD=ping -n 2 !GW!"
-    call :check "Default gateway !GW!"
+    call :check_ping "Default gateway !GW!" "!GW!"
 ) else (
     echo      No default gateway found
     echo        [none]
     >>"%LOG%" echo CHECK: no default gateway found
 )
-set "CMD=ping -n 2 8.8.8.8"
-call :check "Internet reachability (8.8.8.8)"
-set "CMD=nslookup www.microsoft.com"
-call :check "DNS resolution"
+call :check_net
+call :check_dns
 
 rem ---------- the actual work -------------------------------------------
 echo.
@@ -18897,13 +19085,12 @@ call :step "Reset the Winsock catalog"
 set "CMD=netsh winhttp reset proxy"
 call :step "Clear the system-wide WinHTTP proxy"
 
-if "%DO_FIREWALL%"=="1" (
-    set "CMD=netsh advfirewall reset"
-    call :step "Reset Windows Firewall to default rules"
-)
+if "%DO_FIREWALL%"=="1" call :reset_firewall
 
-rem  the ip reset above reverts every adapter to DHCP-supplied DNS, so put
-rem  the saved servers back before we renew the lease
+rem  the ip reset above puts every adapter on DHCP, for its address as well
+rem  as its DNS. Put the saved settings back before renewing any lease, the
+rem  addresses first: the routes and DNS servers are reached through them.
+if "%HAS_STATIC_IP%"=="1" call :restore_static
 if "%HAS_STATIC_DNS%"=="1" call :restore_dns
 
 set "CMD=ipconfig /renew"
@@ -18929,7 +19116,12 @@ echo ===============================================================
 
 echo.
 echo   A REBOOT IS REQUIRED for the Winsock and TCP/IP resets to apply.
-if "%HAS_STATIC_DNS%"=="1" echo   Your DNS servers were re-applied - confirm they stuck afterwards.
+if "%RC%"=="3" (
+    echo.
+    echo   SOME STATIC SETTINGS WERE NOT PUT BACK. The log names them. After
+    echo   the reboot, run:  net-reset-reboot.bat /restore
+)
+if "%RC%"=="0" if not "%HAS_STATIC_IP%%HAS_STATIC_DNS%"=="00" echo   Your static settings were put back. /verify checks they stuck.
 echo.
 echo   Once it is back up, run:  net-reset-reboot.bat /verify
 echo   That re-runs the checks above and appends them to the same log,
@@ -18980,8 +19172,7 @@ if /i "%ENDACTION%"=="none" (
 :done
 echo.
 if "%ASSUME_YES%"=="0" pause
-endlocal
-exit /b 0
+endlocal & exit /b %RC%
 
 rem =====================================================================
 rem  /verify - the other half of the baseline taken before the reset
@@ -19011,17 +19202,34 @@ echo.
 set "GW="
 call :find_gateway
 if defined GW (
-    set "CMD=ping -n 2 !GW!"
-    call :check "Default gateway !GW!"
+    call :check_ping "Default gateway !GW!" "!GW!"
 ) else (
     echo      No default gateway found
     echo        [none]
     >>"%LOG%" echo CHECK: no default gateway found
 )
-set "CMD=ping -n 2 8.8.8.8"
-call :check "Internet reachability (8.8.8.8)"
-set "CMD=nslookup www.microsoft.com"
-call :check "DNS resolution"
+call :check_net
+call :check_dns
+
+echo.
+echo Static IP addresses and routes:
+rem  the saved file has the same stamp as the log it belongs to, so this
+rem  never compares against settings from some older reset
+set "STATBAK="
+if defined PREVLOG for %%F in ("%PREVLOG%") do set "PREVNAME=%%~nF"
+if defined PREVLOG set "STATBAK=!LOGDIR!\static-ip_!PREVNAME:~9!.txt"
+if defined STATBAK if not exist "!STATBAK!" set "STATBAK="
+if defined STATBAK (
+    call :check_static
+    if errorlevel 1 (
+        echo      SOMETHING IS MISSING - put it back with:
+        echo        net-reset-reboot.bat /restore
+    ) else (
+        echo      [ ok ] everything saved before the reset is in place
+    )
+) else (
+    echo      None were saved by the last reset.
+)
 
 echo.
 echo Statically configured DNS servers right now:
@@ -19038,6 +19246,49 @@ endlocal
 exit /b 0
 
 rem =====================================================================
+rem  /restore - put back what the last reset saved, and nothing else
+rem =====================================================================
+:restore_mode
+set "STATBAK="
+set "DNSBAK="
+for /f "delims=" %%A in ('dir /b /a-d /o-n "%LOGDIR%\static-ip_*.txt" 2^>nul') do if not defined STATBAK set "STATBAK=%LOGDIR%\%%A"
+for /f "delims=" %%A in ('dir /b /a-d /o-n "%LOGDIR%\dns-static_*.txt" 2^>nul') do if not defined DNSBAK set "DNSBAK=%LOGDIR%\%%A"
+cls
+echo ===============================================================
+echo   PUT STATIC SETTINGS BACK
+echo ===============================================================
+echo.
+if not defined STATBAK if not defined DNSBAK (
+    echo   Nothing to put back: no saved static settings were found in
+    echo   !LOGDIR!
+    echo.
+    goto :done
+)
+if defined STATBAK (
+    echo   From !STATBAK!
+    call :list_static "!STATBAK!"
+    echo.
+)
+if defined DNSBAK (
+    echo   From !DNSBAK!
+    call :list_dns "!DNSBAK!"
+    echo.
+)
+if "%DRYRUN%"=="1" goto :restore_go
+if "%ASSUME_YES%"=="1" goto :restore_go
+set "YN="
+set /p "YN=  Put these back? [Y/N] "
+if /i "!YN!"=="Y" goto :restore_go
+if /i "!YN!"=="YES" goto :restore_go
+goto :aborted
+:restore_go
+if defined STATBAK call :restore_static
+if defined DNSBAK call :restore_dns
+echo.
+echo   Log: %LOG%
+goto :done
+
+rem =====================================================================
 rem  helpers
 rem
 rem  The PowerShell one-liners below live in their own subroutines on
@@ -19045,9 +19296,135 @@ rem  purpose. Inside a parenthesised IF block cmd would treat the pipes
 rem  and brackets in them as its own syntax and the line would not parse.
 rem =====================================================================
 
-rem  :capture_dns - list adapters with hand-set DNS as  name|servers
+rem  :capture_static - static addresses and routes, one per line, as
+rem      A|adapter guid|adapter name|address|prefix length
+rem      R|adapter guid|adapter name|destination|next hop|metric
+rem      P|destination,mask,gateway,metric        (added with: route -p add)
+rem  The persistent store is what Windows loads at boot: hand-set addresses,
+rem  never leases. On real adapters the live addresses marked Manual are
+rem  added too. Adapters are saved by GUID, which survives a rename.
+rem  STATIC_RC is 0 when the answer can be trusted, even if it is "none".
+:capture_static
+set "PS=$ErrorActionPreference = 'Stop'; try {"
+set "PS=!PS! $ad = @(Get-NetAdapter); $live = @(Get-NetIPAddress); $rl = @(Get-NetRoute);"
+set "PS=!PS! $per = @(Get-NetIPAddress -PolicyStore PersistentStore -ErrorAction SilentlyContinue);"
+set "PS=!PS! $rp = @(Get-NetRoute -PolicyStore PersistentStore -ErrorAction SilentlyContinue);"
+set "PS=!PS! $off = @(Get-NetIPInterface -AddressFamily IPv4 | Where-Object { [string]$_.Dhcp -eq 'Disabled' } | ForEach-Object { $_.InterfaceIndex });"
+set "PS=!PS! $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes'; $old = @(); if (Test-Path $k) { $old = @((Get-Item $k).Property | Where-Object { $_ }) };"
+set "PS=!PS! $dup = @{}; foreach ($o in $old) { $f = $o -split ','; $bits = 0; foreach ($b in ([ipaddress]$f[1]).GetAddressBytes()) { $bits += ([Convert]::ToString($b, 2) -replace '0', '').Length }; $dup[$f[0] + '/' + $bits + '>' + $f[2]] = 1 };"
+set "PS=!PS! foreach ($a in $ad) { $i = $a.ifIndex; $h = '|' + $a.InterfaceGuid + '|' + $a.Name + '|'; $seen = @{};"
+set "PS=!PS! $ips = @($per | Where-Object { $_.InterfaceIndex -eq $i }); if ($a.HardwareInterface) { $ips += @($live | Where-Object { $_.InterfaceIndex -eq $i -and [string]$_.PrefixOrigin -eq 'Manual' }) };"
+set "PS=!PS! foreach ($x in $ips) { $ip = [string]$x.IPAddress; if ($ip -like 'fe80:*' -or $ip -like '169.254.*' -or $seen[$ip]) { continue }; $seen[$ip] = 1; 'A' + $h + $ip + '|' + $x.PrefixLength };"
+set "PS=!PS! $rts = @($rp | Where-Object { $_.InterfaceIndex -eq $i }); if ($a.HardwareInterface -and $off -contains $i) { $rts += @($rl | Where-Object { $_.InterfaceIndex -eq $i -and $_.DestinationPrefix -eq '0.0.0.0/0' }) };"
+set "PS=!PS! foreach ($x in $rts) { $key = $x.DestinationPrefix + '>' + $x.NextHop; if ($dup[$key] -or $seen[$key]) { continue }; $seen[$key] = 1; 'R' + $h + $x.DestinationPrefix + '|' + $x.NextHop + '|' + $x.RouteMetric } };"
+set "PS=!PS! foreach ($o in $old) { 'P|' + $o }; exit 0 } catch { [Console]::Error.WriteLine('static settings: ' + $_.Exception.Message); exit 1 }"
+powershell -NoProfile -Command "!PS!" > "%STATBAK%" 2>>"%LOG%"
+set "STATIC_RC=%errorlevel%"
+for %%F in ("%STATBAK%") do if "%%~zF"=="0" del "%STATBAK%" 2>nul
+if "%STATIC_RC%"=="0" (
+    if exist "%STATBAK%" (
+        >>"%LOG%" echo Static addresses and routes found before the reset:
+        >>"%LOG%" type "%STATBAK%"
+    ) else (
+        >>"%LOG%" echo No static addresses or routes found.
+    )
+) else (
+    >>"%LOG%" echo Could not read the static addresses and routes.
+    rem  half a list is worse than none: it would look complete
+    del "%STATBAK%" 2>nul
+)
+>>"%LOG%" echo.
+exit /b 0
+
+rem  :list_static <file> - the saved settings, readable
+:list_static
+for /f "usebackq tokens=1-6 delims=|" %%A in ("%~1") do (
+    if "%%A"=="A" echo      %%C  address %%D/%%E
+    if "%%A"=="R" echo      %%C  route %%D via %%E
+    if "%%A"=="P" echo      persistent route %%B
+)
+exit /b 0
+
+rem  :list_dns <file> - the saved DNS servers, readable
+:list_dns
+for /f "usebackq tokens=1,2 delims=|" %%A in ("%~1") do echo      %%A  DNS %%B
+exit /b 0
+
+rem  :restore_static - put the saved addresses and routes back
+rem  Each entry is tried on its own, so one bad adapter does not stop the
+rem  rest. Whatever is still live is removed first, because adding an
+rem  address that exists fails. Success is then judged by reading the
+rem  settings back, not by the commands having run.
+:restore_static
+set /a STEPNUM+=1
+set "N=0!STEPNUM!"
+echo.
+echo [!N:~-2!] Put static IP addresses and routes back
+echo      New-NetIPAddress, New-NetRoute and route -p add, from the saved file
+>>"%LOG%" echo === [!N:~-2!] Put static IP addresses and routes back
+>>"%LOG%" echo     source: !STATBAK!
+if "%DRYRUN%"=="1" (
+    echo      [dry ] skipped
+    >>"%LOG%" echo     result: skipped - dry run
+    if "%RESTORE%"=="0" del "!STATBAK!" 2>nul
+    exit /b 0
+)
+set "PS=$ad = @(Get-NetAdapter); $waited = $false; foreach ($l in Get-Content -LiteralPath $env:STATBAK) { $f = $l -split '\|';"
+set "PS=!PS! if ($f[0] -eq 'P') { if (-not $waited) { Start-Sleep -Seconds 3; $waited = $true }; $r = $f[1] -split ','; 'route -p add ' + $f[1]; & ($env:SystemRoot + '\System32\route.exe') -p add $r[0] mask $r[1] $r[2] metric $r[3]; continue };"
+set "PS=!PS! $a = $ad | Where-Object { $_.InterfaceGuid -eq $f[1] } | Select-Object -First 1; if (-not $a) { '    adapter not present, skipped: ' + $f[2]; continue }; $i = $a.ifIndex;"
+set "PS=!PS! try { if ($f[0] -eq 'A') { Remove-NetIPAddress -InterfaceIndex $i -IPAddress $f[3] -Confirm:$false -ErrorAction SilentlyContinue; $null = New-NetIPAddress -InterfaceIndex $i -IPAddress $f[3] -PrefixLength $f[4] -ErrorAction Stop }"
+set "PS=!PS! elseif ($f[0] -eq 'R') { Remove-NetRoute -InterfaceIndex $i -DestinationPrefix $f[3] -NextHop $f[4] -Confirm:$false -ErrorAction SilentlyContinue; $null = New-NetRoute -InterfaceIndex $i -DestinationPrefix $f[3] -NextHop $f[4] -RouteMetric $f[5] -ErrorAction Stop };"
+set "PS=!PS! '    set: ' + $a.Name + ' ' + $f[3] } catch { '    FAILED: ' + $a.Name + ' ' + $f[3] + ' - ' + $_.Exception.Message.Split([char]10)[0] } }"
+powershell -NoProfile -Command "!PS!" >>"%LOG%" 2>&1
+call :check_static
+if errorlevel 1 (
+    set /a FAILS+=1
+    set "RC=3"
+    echo      [FAIL] not everything went back - the log names what is missing
+    >>"%LOG%" echo     result: FAILED
+) else (
+    echo      [ ok ] read back and checked
+    >>"%LOG%" echo     result: ok
+)
+>>"%LOG%" echo.
+exit /b 0
+
+rem  :check_static - is everything in STATBAK in the persistent store, the
+rem  one Windows loads at boot? Errorlevel 1 if anything is missing.
+:check_static
+set "PS=$bad = 0; $ad = @(Get-NetAdapter); $ips = @(Get-NetIPAddress -PolicyStore PersistentStore -ErrorAction SilentlyContinue); $rts = @(Get-NetRoute -PolicyStore PersistentStore -ErrorAction SilentlyContinue);"
+set "PS=!PS! $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes'; $old = @(); if (Test-Path $k) { $old = @((Get-Item $k).Property) };"
+set "PS=!PS! foreach ($l in @(Get-Content -LiteralPath $env:STATBAK -ErrorAction Stop)) { $f = $l -split '\|'; $ok = $false; if ($f[0] -eq 'P') { $ok = $old -contains $f[1]; $what = 'route ' + $f[1] }"
+set "PS=!PS! else { $a = $ad | Where-Object { $_.InterfaceGuid -eq $f[1] } | Select-Object -First 1; $what = $f[2] + ' ' + $f[3]; if (-not $a) { '    not checked, adapter not present: ' + $what; continue }; $i = $a.ifIndex;"
+set "PS=!PS! if ($f[0] -eq 'A') { $ok = @($ips | Where-Object { $_.InterfaceIndex -eq $i -and $_.IPAddress -eq $f[3] -and [string]$_.PrefixLength -eq $f[4] }).Count -gt 0 }"
+set "PS=!PS! else { $ok = @($rts | Where-Object { $_.InterfaceIndex -eq $i -and $_.DestinationPrefix -eq $f[3] -and $_.NextHop -eq $f[4] }).Count -gt 0 } };"
+set "PS=!PS! if ($ok) { '    in place: ' + $what } else { $bad++; '    MISSING: ' + $what } }; exit [int]($bad -gt 0)"
+>>"%LOG%" echo Checking the static addresses and routes:
+powershell -NoProfile -Command "!PS!" >>"%LOG%" 2>&1
+exit /b %errorlevel%
+
+rem  :reset_firewall - export the policy first; no export, no reset
+:reset_firewall
+if "%DRYRUN%"=="0" (
+    netsh advfirewall export "%FWBAK%" >>"%LOG%" 2>&1
+    if not exist "%FWBAK%" (
+        set /a FAILS+=1
+        echo.
+        echo [--] Reset Windows Firewall to default rules
+        echo      [FAIL] could not save the current rules, so they were left alone
+        >>"%LOG%" echo Firewall NOT reset: the policy export failed.
+        exit /b 0
+    )
+    >>"%LOG%" echo Firewall policy saved to !FWBAK!
+)
+set "CMD=netsh advfirewall reset"
+call :step "Reset Windows Firewall to default rules"
+exit /b 0
+
+rem  :capture_dns - list adapters with hand-set DNS as  name|servers|guid,
+rem  one line for IPv4 and one for IPv6. The restore goes by the guid.
 :capture_dns
-powershell -NoProfile -Command "Get-NetAdapter | ForEach-Object { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = (Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; if ($ns) { $_.Name + '|' + $ns } }" > "%DNSBAK%" 2>nul
+powershell -NoProfile -Command "Get-NetAdapter | ForEach-Object { foreach ($v in 'Tcpip', 'Tcpip6') { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $v + '\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = [string](Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; $ns = (@($ns -split '[,\s]+' | Where-Object { $_ }) -join ','); if ($ns) { $_.Name + '|' + $ns + '|' + $_.InterfaceGuid } } }" > "%DNSBAK%" 2>nul
 exit /b 0
 
 rem  :show_dns - print the static DNS servers as they stand right now
@@ -19056,7 +19433,7 @@ call :capture_dns
 set "FOUND=0"
 for %%F in ("%DNSBAK%") do if %%~zF GTR 0 set "FOUND=1"
 if "%FOUND%"=="1" (
-    for /f "usebackq tokens=1,* delims=|" %%A in ("%DNSBAK%") do (
+    for /f "usebackq tokens=1,2 delims=|" %%A in ("%DNSBAK%") do (
         echo      %%A  ^>  %%B
         >>"%LOG%" echo     DNS now: %%A = %%B
     )
@@ -19071,7 +19448,7 @@ rem  :capture_winsock - save the provider catalog and count the entries
 :capture_winsock
 set "WSCOUNT=?"
 netsh winsock show catalog > "%WSBAK%" 2>&1
-for /f "delims=" %%A in ('powershell -NoProfile -Command "(Select-String -LiteralPath '%WSBAK%' -Pattern 'Entry Type' -SimpleMatch).Count"') do set "WSCOUNT=%%A"
+for /f "delims=" %%A in ('powershell -NoProfile -Command "(Select-String -LiteralPath $env:WSBAK -Pattern 'Entry Type' -SimpleMatch).Count"') do set "WSCOUNT=%%A"
 exit /b 0
 
 rem  :find_gateway - lowest-metric IPv4 default gateway, into GW
@@ -19085,13 +19462,13 @@ set /a STEPNUM+=1
 set "N=0!STEPNUM!"
 echo.
 echo [!N:~-2!] Restore statically configured DNS servers
-echo      Set-DnsClientServerAddress from dns-static_%STAMP%.txt
+echo      Set-DnsClientServerAddress, from the saved file
 >>"%LOG%" echo === [!N:~-2!] Restore statically configured DNS servers
 >>"%LOG%" echo     source: %DNSBAK%
 if "%DRYRUN%"=="1" (
     echo      [dry ] skipped
     >>"%LOG%" echo     result: skipped - dry run
-    del "%DNSBAK%" 2>nul
+    if "%RESTORE%"=="0" del "%DNSBAK%" 2>nul
     exit /b 0
 )
 rem  One adapter at a time, not one pipeline. A single bad adapter - say one
@@ -19099,19 +19476,18 @@ rem  that is Not Present on this machine but still carries static DNS in the
 rem  registry - used to abort the whole restore via -ErrorAction Stop, so
 rem  every adapter after it was silently skipped and the step reported one
 rem  vague failure. Now each is tried on its own, the log names the ones that
-rem  fail, and a non-zero exit keeps dns-static so you can recover by hand.
-powershell -NoProfile -Command "$bad = @(); foreach ($line in Get-Content -LiteralPath '%DNSBAK%') { $a,$s = $line -split '\|',2; try { Set-DnsClientServerAddress -InterfaceAlias $a -ServerAddresses ($s -split ',') -ErrorAction Stop; '    ok: ' + $a + ' -> ' + $s } catch { $bad += $a; '    FAILED: ' + $a + ' - ' + $_.Exception.Message.Split([char]10)[0] } }; if ($bad.Count) { '    could not restore: ' + ($bad -join ', '); exit 1 }" >>"%LOG%" 2>&1
+rem  fail, and the dns-static file stays so /restore can try again. By guid
+rem  where the line has one: a name with an accent in it does not survive
+rem  the trip through a cmd redirect. Older files have only the name.
+powershell -NoProfile -Command "$ad = @(Get-NetAdapter); $bad = @(); foreach ($line in Get-Content -LiteralPath $env:DNSBAK) { $a, $s, $g = $line -split '\|'; try { $n = $ad | Where-Object { ($g -and $_.InterfaceGuid -eq $g) -or (-not $g -and $_.Name -eq $a) } | Select-Object -First 1; if (-not $n) { throw 'adapter not present' }; Set-DnsClientServerAddress -InterfaceIndex $n.ifIndex -ServerAddresses ($s -split ',') -ErrorAction Stop; '    ok: ' + $n.Name + ' -> ' + $s } catch { $bad += $a; '    FAILED: ' + $a + ' - ' + $_.Exception.Message.Split([char]10)[0] } }; if ($bad.Count) { '    could not restore: ' + ($bad -join ', '); exit 1 }" >>"%LOG%" 2>&1
 if errorlevel 1 (
     set /a FAILS+=1
+    set "RC=3"
     echo      [FAIL] could not restore - servers are listed in the log
     >>"%LOG%" echo     result: FAILED
 ) else (
     echo      [ ok ]
     >>"%LOG%" echo     result: ok
-    rem  the servers are back on the adapters now, so the scratch copy is
-    rem  redundant. On FAILURE it is kept on purpose - it is how you get
-    rem  the values back by hand.
-    del "%DNSBAK%" 2>nul
 )
 >>"%LOG%" echo.
 exit /b 0
@@ -19142,19 +19518,45 @@ if errorlevel 1 (
 >>"%LOG%" echo.
 exit /b 0
 
-rem  :check - read-only probe. A failure here is information, not an error,
-rem  so it deliberately does not count towards FAILS: no connectivity is
-rem  usually the whole reason someone is running this script.
-:check
+rem  The three checks below are read-only probes. A failure is information,
+rem  not an error, so none of them counts towards FAILS: no connectivity is
+rem  usually the whole reason someone is running this script. None of them
+rem  trusts ping.exe or nslookup: ping can exit 0 when a router answers
+rem  "destination host unreachable", and nslookup exits 0 for a name that
+rem  does not exist.
+
+rem  :check_ping <label> <address>
+:check_ping
+set "PINGTO=%~2"
+set "PS=$r = Test-Connection -ComputerName $env:PINGTO -Count 2 -ErrorAction SilentlyContinue; if ($r) { $r | Format-Table -AutoSize | Out-String; exit 0 }; 'no reply from ' + $env:PINGTO; exit 1"
+call :probe "%~1"
+exit /b 0
+
+rem  :check_net - ping first, because it is quick. Plenty of networks drop
+rem  ping and are otherwise fine, so then try a real TCP connection, and
+rem  last ask Windows itself, which also knows about proxies.
+:check_net
+set "PS=$ProgressPreference = 'SilentlyContinue'; if (Test-Connection -ComputerName 8.8.8.8 -Count 2 -ErrorAction SilentlyContinue) { 'ping reply from 8.8.8.8'; exit 0 }; 'no ping reply from 8.8.8.8 - some networks block ping, so looking further';"
+set "PS=!PS! if (Test-NetConnection -ComputerName 1.1.1.1 -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue) { 'connected to 1.1.1.1 on TCP port 443'; exit 0 }; 'no TCP connection to 1.1.1.1 port 443';"
+set "PS=!PS! if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { [string]$_.IPv4Connectivity -eq 'Internet' -or [string]$_.IPv6Connectivity -eq 'Internet' }).Count) { 'Windows reports internet access'; exit 0 }; 'Windows reports no internet access'; exit 1"
+call :probe "Internet reachability"
+exit /b 0
+
+:check_dns
+set "PS=try { Resolve-DnsName -Name www.microsoft.com -DnsOnly -ErrorAction Stop | Select-Object -First 4 | Out-String; exit 0 } catch { $_.Exception.Message; exit 1 }"
+call :probe "DNS resolution"
+exit /b 0
+
+rem  :probe <label> - run the check in PS and report it
+:probe
 echo      %~1
 >>"%LOG%" echo CHECK: %~1
->>"%LOG%" echo     command: %CMD%
 if "%DRYRUN%"=="1" (
     echo        [dry ] skipped
     >>"%LOG%" echo     result: skipped - dry run
     exit /b 0
 )
-%CMD% >>"%LOG%" 2>&1
+powershell -NoProfile -Command "!PS!" >>"%LOG%" 2>&1
 if errorlevel 1 (
     echo        [down] no response
     >>"%LOG%" echo     result: unreachable
@@ -19164,6 +19566,27 @@ if errorlevel 1 (
 )
 >>"%LOG%" echo.
 exit /b 0
+
+:unc_abort
+echo.
+echo   This script is on a network folder:
+echo     !SCRIPTDIR!
+echo   The reset drops the network, and Windows would lose the script half
+echo   way through. Copy it to a folder on this PC and run it from there.
+echo   Nothing was changed.
+echo.
+if "%ASSUME_YES%"=="0" pause
+endlocal
+exit /b 2
+
+:static_abort
+echo.
+echo   Stopped before changing anything: the static IP settings could not be
+echo   read, so they could not be put back. Run it without /y to decide for
+echo   yourself. The reason is in the log.
+>>"%LOG%" echo ABORTED: static settings unreadable, and /y was given.
+endlocal
+exit /b 3
 
 :remote_abort
 echo.
@@ -19199,6 +19622,7 @@ exit /b 1
 echo net-reset-reboot.bat [/firewall] [/y] [/force] [/dryrun]
 echo                      [/restart] [/shutdown] [/none]
 echo net-reset-reboot.bat /verify
+echo net-reset-reboot.bat /restore
 echo.
 echo   /firewall  also reset Windows Firewall - deletes custom rules
 echo   /y         skip the confirmation prompt
@@ -19209,8 +19633,13 @@ echo   /none      leave the machine running
 echo   /dryrun    print the commands without running them
 echo   /verify    after the reboot: re-run the connectivity checks only
 echo              and append them to the last reset log. Changes nothing.
+echo   /restore   put the saved static IPs, routes and DNS servers back, if
+echo              /verify says something is missing.
 echo.
-echo   With no arguments at all it shows a menu: reset, dry run, verify.
+echo   Exit codes: 0 done, 1 cancelled, 2 refused, 3 static settings not
+echo               read or not all put back.
+echo.
+echo   With no arguments at all it shows a menu.
 endlocal
 exit /b 0
 '@
@@ -19225,6 +19654,11 @@ set "ALLARGS=%*"
 set "SCRIPT=%~f0"
 set "SCRIPTDIR=%~dp0"
 title Network Refresh - no reboot required
+
+rem  cmd looks in the current folder before System32, so a planted netsh.exe
+rem  or powershell.exe next to this script would be run instead of the real
+rem  one, as administrator. This variable switches that lookup off.
+set "NoDefaultCurrentDirectoryInExePath=1"
 
 rem =====================================================================
 rem  net-reset-lite.bat  -  refresh the network WITHOUT a reboot
@@ -19255,7 +19689,8 @@ rem    net-reset-lite.bat /verify
 rem
 rem    /adapter   also bounce the physical network adapters - a harder
 rem               reset of the link itself, still no reboot. Virtual
-rem               adapters - VMware, Hyper-V - are left alone on purpose.
+rem               adapters - VMware, Hyper-V - are not restarted, but a VM
+rem               bridged to a physical adapter drops with that adapter.
 rem    /proxy     also clear the system-wide WinHTTP proxy. Off by default
 rem               because it changes configuration rather than refreshing
 rem               state - if a proxy is needed here, this removes it.
@@ -19281,11 +19716,14 @@ rem      unreachable" for the target, so reachability is tested with
 rem      Test-Connection, which yields a result only for a real reply.
 rem      Matching ping's output for "TTL=" would have worked too, but only
 rem      on an English Windows.
+rem    A missing ping reply does not prove much either: plenty of networks
+rem      drop ping to the internet and work fine. So "Internet" also tries a
+rem      TCP connection, and then asks Windows, before it says down.
 rem
 rem  Exit codes, so this can be driven from another script:
 rem      0   network is up afterwards, or a dry run
 rem      1   cancelled at the confirmation prompt
-rem      2   refused: remote session and no /force
+rem      2   refused: remote session and no /force, or a network folder
 rem      3   ran, but the network is still down - escalate
 rem      64  bad argument, nothing was run
 rem
@@ -19343,9 +19781,16 @@ set "PSSCRIPT=%SCRIPT:'=''%"
 set "PSARGS="
 if defined ALLARGS set "PSARGS=!ALLARGS:'=''!"
 
-rem  /verify only reads and /dryrun only prints, so neither needs elevating
+rem  Between /release and /renew there is no network, and cmd reads a batch
+rem  file from disk line by line, so a copy on a network share would stop
+rem  there and leave the PC without an address.
+if "%DRYRUN%"=="0" if "%VERIFY%"=="0" if "!SCRIPTDIR:~0,2!"=="\\" goto :unc_abort
+
+rem  /verify only reads and /dryrun only prints, so neither needs elevating.
+rem  fltmc rather than "net session": that one also fails when the Server
+rem  service is off, and then the elevated copy relaunches itself forever.
 if "%DRYRUN%"=="0" if "%VERIFY%"=="0" (
-    net session >nul 2>&1
+    fltmc >nul 2>&1
     if errorlevel 1 (
         echo Administrator rights are required - re-launching elevated...
         if not defined PSARGS (
@@ -19362,9 +19807,6 @@ if "%DRYRUN%"=="0" if "%VERIFY%"=="0" (
         exit /b
     )
 )
-
-rem elevation drops us in C:\Windows\System32, so go back to the script
-cd /d "%SCRIPTDIR%"
 
 rem ---------- set up logging -------------------------------------------
 set "LOGDIR=%SCRIPTDIR%netreset-logs"
@@ -19412,7 +19854,8 @@ echo.
 echo   Nothing here needs a reboot. The TCP/IP and Winsock stacks
 echo   are NOT touched - that is net-reset-reboot.bat's job.
 echo.
-if "%DO_ADAPTER%"=="1" echo   /adapter: the physical adapters will also be bounced.
+if "%DO_ADAPTER%"=="1" echo   /adapter: the physical adapters will also be bounced. VMs that
+if "%DO_ADAPTER%"=="1" echo             are bridged to one lose their network with it.
 if "%DO_PROXY%"=="1"   echo   /proxy:   the WinHTTP proxy will also be cleared.
 echo   Expect to be offline for a few seconds around the renew.
 echo.
@@ -19781,7 +20224,7 @@ if defined GW (
     >>"%LOG%" echo CHECK: default gateway - none found
     set "CHK_GW=none"
 )
-call :check_ping "Internet 8.8.8.8" "8.8.8.8"
+call :check_net
 set "CHK_NET=!CHKRESULT!"
 call :check_dns
 set "CHK_DNS=!CHKRESULT!"
@@ -19819,6 +20262,33 @@ if errorlevel 1 (
     >>"%LOG%" echo     result: unreachable
 ) else (
     echo      %~1  [ up ]
+    >>"%LOG%" echo     result: reachable
+    set "CHKRESULT=up"
+)
+exit /b 0
+
+rem  :check_net - ping first, because it is quick. Plenty of networks drop
+rem  ping and are otherwise fine, and calling those "down" sends people to a
+rem  full stack reset they do not need. So then try a real TCP connection,
+rem  and last ask Windows itself, which also knows about proxies.
+:check_net
+set "CHKRESULT=down"
+>>"%LOG%" echo CHECK: Internet
+if "%DRYRUN%"=="1" (
+    echo      Internet                    [dry ]
+    >>"%LOG%" echo     result: skipped - dry run
+    set "CHKRESULT=dry"
+    exit /b 0
+)
+set "PS=$ProgressPreference = 'SilentlyContinue'; if (Test-Connection -ComputerName 8.8.8.8 -Count 2 -ErrorAction SilentlyContinue) { 'ping reply from 8.8.8.8'; exit 0 }; 'no ping reply from 8.8.8.8 - some networks block ping, so looking further';"
+set "PS=!PS! if (Test-NetConnection -ComputerName 1.1.1.1 -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue) { 'connected to 1.1.1.1 on TCP port 443'; exit 0 }; 'no TCP connection to 1.1.1.1 port 443';"
+set "PS=!PS! if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { [string]$_.IPv4Connectivity -eq 'Internet' -or [string]$_.IPv6Connectivity -eq 'Internet' }).Count) { 'Windows reports internet access'; exit 0 }; 'Windows reports no internet access'; exit 1"
+powershell -NoProfile -Command "!PS!" >>"%LOG%" 2>&1
+if errorlevel 1 (
+    echo      Internet                    [down]
+    >>"%LOG%" echo     result: unreachable
+) else (
+    echo      Internet                    [ up ]
     >>"%LOG%" echo     result: reachable
     set "CHKRESULT=up"
 )
@@ -19903,8 +20373,8 @@ if /i "%SVCSTATE%"=="Running" (
 exit /b 0
 
 rem  :bounce_adapters - disable and re-enable the physical adapters.
-rem  Scoped to -Physical so VMware and Hyper-V switches are left alone;
-rem  bouncing those would disrupt running VMs for no benefit here.
+rem  Scoped to -Physical so VMware and Hyper-V switches are not restarted.
+rem  A VM bridged to a physical adapter still drops along with it.
 rem  Still no reboot - the driver reloads on its own.
 :bounce_adapters
 set /a STEPNUM+=1
@@ -20002,6 +20472,18 @@ pause
 endlocal
 exit /b 2
 
+:unc_abort
+echo.
+echo   This script is on a network folder:
+echo     !SCRIPTDIR!
+echo   The refresh drops the network for a moment, and Windows would lose
+echo   the script half way through, leaving you without an address. Copy it
+echo   to a folder on this PC and run it from there. Nothing was changed.
+echo.
+if "%ASSUME_YES%"=="0" pause
+endlocal
+exit /b 2
+
 :badarg
 echo.
 echo ===============================================================
@@ -20038,14 +20520,14 @@ echo   ARP, destination and neighbour caches, then releases and renews
 echo   the DHCP leases. Checks connectivity before and after.
 echo.
 echo   /adapter   also bounce the physical adapters - still no reboot.
-echo              Virtual adapters are left alone.
+echo              VMs bridged to one drop along with it.
 echo   /proxy     also clear the system-wide WinHTTP proxy
 echo   /y         skip the confirmation prompt
 echo   /force     run even from a remote session
 echo   /dryrun    print the commands without running them
 echo   /verify    connectivity checks only. Changes nothing, no admin.
 echo.
-echo   Exit codes: 0 up, 1 cancelled, 2 remote refused, 3 still down,
+echo   Exit codes: 0 up, 1 cancelled, 2 refused, 3 still down,
 echo               64 bad argument.
 echo.
 echo   Nothing in this script requires a reboot. For the TCP/IP and
@@ -20073,6 +20555,7 @@ Start-Transcript -OutputDirectory "$DebloatFolder" | Out-Null
 Invoke-Step "Building Desktop tools + God Mode" { Build-DesktopTools }
 
 Invoke-Step "Creating a system restore point"        { GenSysRestorePoint } -Spin
+Confirm-RestorePoint
 Invoke-Step "Repairing the system image (DISM/SFC)"  { DISMWinRepair }
 
 Write-Host "Creating PSDrive 'HKCR' (HKEY_CLASSES_ROOT). This will be used for the duration of the script as it is necessary for the removal and modification of specific registry keys." -ForegroundColor Yellow
@@ -20092,13 +20575,12 @@ Invoke-Step "Disabling Diagnostics Tracking Service" { DisableDiagTrackService }
 Invoke-Step "Re-enabling DMWAppushservice"           { CheckDMWService } -Spin
 Invoke-Step "Removing 3D Objects from Explorer"      { Remove3dObjects } -Spin
 Invoke-Step "Stopping Edge hijacking PDFs"           { Stop-EdgePDF } -Spin
-Invoke-Step "Enabling .NET 3.5"                      { DISM /Online /Enable-Feature /FeatureName:NetFx3 /All }
+Invoke-Step "Enabling .NET 3.5"                      { DISM /Online /Enable-Feature /FeatureName:NetFx3 /All /NoRestart; [void](Test-ExitCode 'DISM NetFx3') }
 Invoke-Step "Showing seconds in the system clock"    { SystemClockSec } -Spin
 Invoke-Step "Optimizing for games"                   { GameOptimizer }
 Invoke-Step "Optimizing the system"                  { SystemOpti }
 Invoke-Step "Disabling Fast Boot (hybrid shutdown)"  { HSdisable } -Spin
 Invoke-Step "Unparking the CPU"                      { UnparkCPU } -Spin
-Invoke-Step "Disabling Nagle's Algorithm"            { NagleAlgoDis }
 Invoke-Step "Applying the hosts blocklist"           { BlocklistMNNSSM }
 Invoke-Step "Disabling AutoRun"                      { AutoRunDis } -Spin
 Invoke-Step "Disabling the On-Screen Keyboard"       { OSKDis } -Spin
@@ -20107,12 +20589,13 @@ Invoke-Step "Disabling Aero Shake"                   { AeroShakeDisable } -Spin
 #/y /none, so it does the full stack reset but explicitly does NOT reboot - the reboot stays
 #at the very end of this script as the prompt the user answers.
 Invoke-Step "Resetting the local network stack"      { NetResetReboot }
+#MOVED after the reset: it writes per-adapter TCP values under the same Tcpip key the reset
+#rewrites, so run first they might not have survived it.
+Invoke-Step "Disabling Nagle's Algorithm"            { NagleAlgoDis }
 #Was two steps hardcoded to adapters literally named "Ethernet" and "Wi-Fi". Now one step
 #that enumerates connected physical adapters - and deliberately skips virtual ones, so it
 #cannot clobber DNS on a VMware/Hyper-V/VPN adapter.
-#MOVED after the reset (2026-10-23). The reset's netsh int ipv6 reset can clear hand-set IPv6
-#DNS, and net-reset-reboot.bat only saves and re-applies the IPv4 ones, so the IPv6 servers
-#this step now sets might not have survived it.
+#MOVED after the reset (2026-10-23): the reset clears hand-set DNS, IPv6 included.
 Invoke-Step "Setting DNS to CloudFlare"              { Set-CloudFlareDNS } -Spin
 Invoke-Step "Setting the Ultimate Performance power plan" { HIGHPOWA }
 Invoke-Step "Disabling USB/PCIe/NIC power saving"    { OptimizeLinkAndInputPower } -Spin
