@@ -38,7 +38,7 @@ locked to administrators on every run (ADDENDUM 8).
 
 ### Debloat
   4.  Surveying unrecognised packages           reports only, removes nothing (ADDENDUM 2)
-  5.  Removing blacklisted packages             40 curated patterns
+  5.  Removing blacklisted packages             35 curated patterns
   6.  Removing leftover bloatware reg keys
   7.  Restoring whitelisted apps                re-registers anything that went missing
 
@@ -1555,5 +1555,7 @@ own repository describes its changes.
     write under the same Tcpip key.
   - DNS set by hand stays. CloudFlare used to replace it on every run, right after the
     network reset had put it back. A domain-joined PC is left alone completely.
+  - Spotify, Minecraft, Dolby, Get Help and Media Player (ZuneMusic) are off the removal
+    list. Every run removed them again, also when you had installed them yourself.
   - AllowCortana=0 was only written if its key existed, which on a clean install it
     does not. Now the key is created.

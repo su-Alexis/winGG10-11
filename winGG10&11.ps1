@@ -120,7 +120,7 @@
 ##  DebloatBlacklist                the curated list - sponsored junk, CandyCrush etc.
 ##  FixWhitelistedApps              re-registers whitelisted apps that went missing
 ##  Remove-Keys                     leftover bloatware registry keys
-##  Get-BlacklistPatterns           the 40 patterns DebloatBlacklist removes
+##  Get-BlacklistPatterns           the 35 patterns DebloatBlacklist removes
 ##
 ##
 ##  PRIVACY:
@@ -1675,12 +1675,9 @@ Function Get-BlacklistPatterns {
         "*Flipboard*"
         "*Twitter*"
         "*Facebook*"
-        "*Spotify*"
-        "*Minecraft*"
         "*Royal Revolt*"
         "*Sway*"
         "*Speed Test*"
-        "*Dolby*"
         #ADDED: every package the whitelist sweep actually removed on a Windows 11 26200 test
         #machine, now named EXPLICITLY. This matters for consistency across machines: before
         #this, 17 of 17 removals came from the sweep (i.e. from NOT being on the whitelist)
@@ -1708,11 +1705,13 @@ Function Get-BlacklistPatterns {
         #reports them instead of quietly dropping them.
         "*AugLoop*"
         "*UndockedDevKit*"
-        "*GetHelp*"
         "*Microsoft.People*"
-        "*ZuneMusic*"
         "*ZuneVideo*"
         "*549981C3F5F10*"
+        #NOT here on purpose (2026-12-24): Spotify, Minecraft, Dolby, GetHelp and ZuneMusic. Each
+        #run removed them again, also when their owner had installed them. Dolby comes with some
+        #sound drivers, Get Help runs the Windows 11 troubleshooters, and ZuneMusic is the
+        #package name of the Windows 11 Media Player.
         #Optional: Typically not removed but you can if you need to for some reason
         #"*Microsoft.Advertising.Xaml_10.1712.5.0_x64__8wekyb3d8bbwe*"
         #"*Microsoft.Advertising.Xaml_10.1712.5.0_x86__8wekyb3d8bbwe*"
@@ -20586,7 +20585,7 @@ New-PSDrive HKCR -PSProvider Registry -Root HKEY_CLASSES_ROOT -ErrorAction Silen
 Invoke-Step "Surveying unrecognised packages"                 { DebloatAll } -NoProgress
 #WIRED IN: DebloatBlacklist was defined, listed in the function list at the top of the file,
 #and called by absolutely nothing. DebloatAll is a whitelist sweep, so it catches most of
-#this already - but the curated list (CandyCrush, Spotify, Facebook, the sponsored junk)
+#this already - but the curated list (CandyCrush, Facebook, the sponsored junk)
 #was never explicitly targeted. It runs second so it can mop up anything the sweep left.
 Invoke-Step "Removing blacklisted packages"    { DebloatBlacklist } -NoProgress
 Invoke-Step "Removing leftover bloatware reg keys"   { Remove-Keys }
