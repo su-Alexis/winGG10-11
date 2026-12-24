@@ -1,14 +1,15 @@
 # WindowsGG - winGG10&11.ps1
 ## Feature Reference (generation 3)
 
-95 functions | 58 steps  (older counts further down are from the day they were written)
+96 functions | 58 steps  (older counts further down are from the day they were written)
 Target: a freshly reformatted Windows 10/11 gaming PC.
 
 ---
 
 ## HOW IT RUNS
 
-Self-elevating (relaunches through UAC if not already admin), and hands itself
+Double-click Start-WindowsGG.cmd, beside the script (ADDENDUM 11). The script is
+self-elevating (relaunches through UAC if not already admin), and hands itself
 over to Windows PowerShell 5.1 if started from PowerShell 7 - the Appx cmdlets
 do not load in Core.
 
@@ -1576,3 +1577,27 @@ own repository describes its changes.
     list. Every run removed them again, also when you had installed them yourself.
   - AllowCortana=0 was only written if its key existed, which on a clean install it
     does not. Now the key is created.
+
+---
+
+# ADDENDUM 11 - STARTING ON A FRESH PC (2026-12-24)
+
+  - WHY. A fresh Windows PC refuses every .ps1 until someone changes the execution
+    policy. Windows 11's right-click "Run with PowerShell" is powershell.exe -file with
+    no bypass, so it only flashed the refusal and closed. Nothing inside a .ps1 can fix
+    that, because it is refused before its first line runs. Windows Server 2022 still
+    has the older command, which sets a bypass for its own process.
+  - LAUNCHER. Start-WindowsGG.cmd starts the script beside it, as winGG10&11.ps1 or
+    winGG10-11.ps1, in Windows PowerShell 5.1 with the bypass for that one run. It does
+    not change the PC's policy. When the script is not there, for example inside a ZIP,
+    it says so and waits. The script still asks for administrator rights.
+    The execution policy guards against accidents; it is not a security boundary.
+  - THE WINDOW STAYS OPEN when the run stops early, when Windows refuses to load the
+    script, and when you say no to the administrator prompt. A good run closes itself.
+  - ISE. The colour codes that showed up as text above the banner are only sent to a
+    window that understands them. At the end of a run ISE is no longer closed.
+  - TESTED by tests/start-test.ps1 on Windows 11, Server 2025 and Server 2022 with the
+    default policy and files marked as downloaded, with a stand-in for the script.
+    Defender, with real-time protection on, let the whole script load. NOT TESTED: the
+    administrator prompt itself, a full run started this way, SmartScreen, and Smart
+    App Control, which can block a downloaded .cmd or .ps1.

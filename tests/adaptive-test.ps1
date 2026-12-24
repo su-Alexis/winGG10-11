@@ -54,7 +54,7 @@ try {
     }
     $vtH = [Win32.VTNative]::GetStdHandle(-11)
     [uint32]$vtM = 0
-    if ([Win32.VTNative]::GetConsoleMode($vtH, [ref]$vtM)) {
+    if ($Host.Name -eq 'ConsoleHost' -and [Win32.VTNative]::GetConsoleMode($vtH, [ref]$vtM)) {
         if ([Win32.VTNative]::SetConsoleMode($vtH, $vtM -bor 0x0004)) { $script:VTOK = $true }
     }
 } catch { $script:VTOK = $false }

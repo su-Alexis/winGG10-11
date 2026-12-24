@@ -25,8 +25,9 @@ that label, is **not known** - so a future edit could bring it back. It was chec
 again on 2026-10-22 against the file with the ExtraTweaks merge and the refreshed
 blocklist, and still scanned clean, and again on 2026-10-23 for the security-hardening
 update, which changed both embedded `.bat` files. The safety fixes of 2026-12-24 changed
-all three `.bat` files. A scan on a Windows Server 2025 machine found nothing, but
-real-time protection was off there and the last blocklist refresh came after it. If the script is ever refused at parse time with
+all three `.bat` files. On GitHub's Windows 11 machine, Defender with real-time
+protection on scanned the current file and let all of it load, without running it.
+If the script is ever refused at parse time with
 real-time protection on, that is what happened. See FEATURES.md, KNOWN LIMITS 1.
 
 Beyond that: this script makes **substantial, persistent changes** to a Windows
@@ -56,7 +57,24 @@ Windows 11. If it is gone, run `net-reset-reboot.bat /restore` from the Desktop.
 
 ## How it runs
 
-Right-click → **Run with PowerShell**, or double-click it.
+Double-click **`Start-WindowsGG.cmd`**, with the script in the same folder, and say yes
+to the administrator prompt. The first window closes and the run carries on in a new one.
+
+A fresh Windows 11 PC refuses every `.ps1`, so right-click → Run with PowerShell only
+flashes a message and closes. The launcher starts the script with the execution policy
+bypassed for that one run, and leaves the PC's own policy alone. It does nothing else.
+
+- **Without the launcher:** in PowerShell, in the script's folder, run
+  `powershell -ExecutionPolicy Bypass -File '.\winGG10&11.ps1'`
+- **In PowerShell ISE:** open the `.ps1` as before. ISE follows the PC's policy, so a
+  fresh PC needs `Set-ExecutionPolicy -Scope Process Bypass` in ISE first
+- **Windows may warn about downloaded files.** Check their hashes first
+  ([below](#verify-your-download)), then right-click → Properties → **Unblock**. Smart
+  App Control, which some new Windows 11 installs have on, can block a downloaded `.cmd`
+  or `.ps1`
+- **From a ZIP,** choose Extract All first. **From a shared or mapped folder,** copy both
+  files to the PC first: the administrator window may not see that folder
+- If the run stops early, the window stays open so you can read why
 
 - Self-elevating: relaunches itself through UAC if it is not already admin
 - Hands itself to **Windows PowerShell 5.1** if started from PowerShell 7, because
@@ -104,12 +122,15 @@ Each [release](https://github.com/su-Alexis/winGG10-11/releases) has the script
 attached as `winGG10-11.ps1`, with its SHA256 in the release notes and in
 `SHA256SUMS.txt`. GitHub does not allow `&` in a download's name, so it is the same file
 under a different name; renaming it back to `winGG10&11.ps1` does not change the hash.
+Releases after v2026.10.27 also have `Start-WindowsGG.cmd`, which finds the script under
+either name.
 Every commit on `main` also has its SHA256 in the summary of its CI run, on the
 [Actions](https://github.com/su-Alexis/winGG10-11/actions) page. Check the file you have:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 '.\winGG10-11.ps1'     # a release download
 Get-FileHash -Algorithm SHA256 '.\winGG10&11.ps1'     # from a clone
+Get-FileHash -Algorithm SHA256 '.\Start-WindowsGG.cmd'
 ```
 
 The hash must match exactly. Both hashes are of the file as git checks it out, with
@@ -136,7 +157,9 @@ quietly pass against a stale copy. See [tests/README.md](tests/README.md).
 Every push and pull request runs `.github/workflows/ci.yml` on Windows: the script must
 parse under Windows PowerShell 5.1 with no errors, every function must be named in the
 header's function list, PSScriptAnalyzer's security rules must find nothing, and the
-SHA256 of the result is printed in the run's summary.
+SHA256 of the result is printed in the run's summary. `tests/start-test.ps1` also runs
+there, on Windows 11, Server 2025 and Server 2022: it checks that the launcher works with
+no execution policy set, using a small stand-in for the script.
 
 ## Requirements
 
