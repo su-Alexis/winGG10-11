@@ -1,5 +1,13 @@
 # tests
 
+## start-test.ps1
+
+Checks that the script starts on a PC with no execution policy set, that its window
+stays open when it stops early, and that colour codes only go to a window that
+understands them. It uses the script's real first lines with a small stand-in after
+them, so WindowsGG itself never runs. It resets the machine's execution policy, so it
+only runs in CI (`.github/workflows/ci.yml`), on Windows 11, Server 2025 and Server 2022.
+
 ## adaptive-test.ps1
 
 Tests the ASCII-art reveal in `winGG10-11.cmd`.

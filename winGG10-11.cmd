@@ -7,7 +7,7 @@ rem  the bypass is given to this one run and no setting is changed.
 rem  To work on it in PowerShell ISE, save a copy with the ending .ps1.
 set "WINGG_SELF=%~f0"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command ". ([scriptblock]::Create([IO.File]::ReadAllText($env:WINGG_SELF)))"
-if not errorlevel 1 exit /b 0
+if %errorlevel% equ 0 exit /b 0
 pause
 exit /b 1
 #>
@@ -63,7 +63,7 @@ exit /b 1
 ###################################################################
 ###################################################################
 ##                                                               ##
-##           LAST EDITED : 12 - 24 - 2026 03:41:00 A.M.          ##
+##           LAST EDITED : 12 - 24 - 2026 04:17:00 A.M.          ##
 ##                          Version 25H2                         ##
 ##                                                               ##
 ###################################################################
