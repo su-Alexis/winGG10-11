@@ -24,7 +24,9 @@ and a full real run logged no detection. Which edit mattered, and why Defender c
 that label, is **not known** - so a future edit could bring it back. It was checked
 again on 2026-10-22 against the file with the ExtraTweaks merge and the refreshed
 blocklist, and still scanned clean, and again on 2026-10-23 for the security-hardening
-update, which changed both embedded `.bat` files. If the script is ever refused at parse time with
+update, which changed both embedded `.bat` files. The safety fixes of 2026-12-24 changed
+all three `.bat` files. A scan on a Windows Server 2025 machine found nothing, but
+real-time protection was off there and the last blocklist refresh came after it. If the script is ever refused at parse time with
 real-time protection on, that is what happened. See FEATURES.md, KNOWN LIMITS 1.
 
 Beyond that: this script makes **substantial, persistent changes** to a Windows
@@ -32,18 +34,22 @@ install. It is designed for a machine you have just reformatted and are willing 
 reformat again. Do not run it on a machine that matters without reading
 FEATURES.md first and taking a restore point.
 
+**If you use a static IP address,** write it down first. The network reset saves it and
+puts it back, but whether it is still there after the reboot has not been tested on
+Windows 11. If it is gone, run `net-reset-reboot.bat /restore` from the Desktop.
+
 ## What it does
 
 58 steps. FEATURES.md has the detail for each one and why it is there.
 
 | Area | Steps |
 |---|---|
-| Preparation | Desktop tools + God Mode, a verified restore point, DISM/SFC repair |
-| Debloat | A survey of unrecognised packages (reported, never removed), 40 blacklisted package patterns removed (packages that are part of Windows are skipped and listed in the run summary), leftover registry keys, whitelisted apps re-registered |
+| Preparation | Desktop tools + God Mode, a verified restore point (without one the run stops, unless you type `yes`), DISM/SFC repair |
+| Debloat | A survey of unrecognised packages (reported, never removed), 35 blacklisted package patterns removed (packages that are part of Windows are skipped and listed in the run summary), leftover registry keys, whitelisted apps re-registered |
 | Privacy | Telemetry and ad ID, Cortana, DiagTrack, Recall / Windows AI, Activity History, cross-device clipboard (local Win+V kept), Delivery Optimization limited to LAN, error reporting and CEIP, background apps, Copilot, Edge telemetry, ads / tips / web suggestions, leftover telemetry tasks. `dmwappushservice` is deliberately kept on |
 | Explorer and shell | 3D Objects removed, Edge PDF takeover stopped, seconds on the clock, On-Screen Keyboard and Aero Shake off, performance visual effects (ClearType kept), Explorer extras (Start "Recommended" hidden on Enterprise / Education / SE only), Windows Photo Viewer, Windows Update in Control Panel, right-click tools, the classic context menu on Windows 11 |
 | Performance and gaming | .NET 3.5, game and system tuning, Fast Boot off, CPU unparked, Nagle off, the Ultimate Performance power plan, USB / PCIe / NIC power saving off, scheduler and timer tuning, hibernation and Reserved Storage off |
-| Network | Dan Pollock's hosts blocklist (13,142 domains), CloudFlare DNS (IPv4, and IPv6 where you have it) with DNS over HTTPS, a network stack reset that applies on reboot |
+| Network | Dan Pollock's hosts blocklist (13,142 domains), CloudFlare DNS (IPv4, and IPv6 where you have it) with DNS over HTTPS, unless you set DNS by hand or the PC is on a domain, a network stack reset that applies on reboot (static IP addresses, gateways, persistent routes and DNS servers are saved first and put back; a WinHTTP proxy is cleared, and noted in the log) |
 | Security | AutoRun off, SMBv1 and guest auth off, LLMNR / mDNS / NetBIOS-NS off, WDigest off, LSA protection on and NTLMv2 only, the PowerShell v2 engine removed, WPAD / Remote Assistance / Remote Registry off, Defender PUA blocking and five attack surface reduction rules (skipped if you use another antivirus), Microsoft's vulnerable driver blocklist on, the firewall turned back on if something turned it off, Remote Desktop made to require NLA if it is on |
 | Report | An anti-cheat readiness check: Windows 11, TPM 2.0, Secure Boot, VBS, Memory Integrity, IOMMU, test-signing. Read-only - the script never changes any of these |
 | Optional | The built-in Administrator account, only if you give it a password. UAC is turned on for it |

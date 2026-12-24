@@ -1,8 +1,7 @@
 # WindowsGG - winGG10&11.ps1
 ## Feature Reference (generation 3)
 
-652,262 bytes | 18,802 lines | 59 functions | 46 steps  (see addenda below)
-~2,661 lines of code, ~15,363 lines of embedded data
+95 functions | 58 steps  (older counts further down are from the day they were written)
 Target: a freshly reformatted Windows 10/11 gaming PC.
 
 ---
@@ -34,12 +33,12 @@ locked to administrators on every run (ADDENDUM 8).
 
 ### Preparation
   1.  Building Desktop tools + God Mode
-  2.  Creating a system restore point
+  2.  Creating a system restore point           no restore point: the run stops unless you type yes
   3.  Repairing the system image (DISM/SFC)
 
 ### Debloat
   4.  Surveying unrecognised packages           reports only, removes nothing (ADDENDUM 2)
-  5.  Removing blacklisted packages             40 curated patterns
+  5.  Removing blacklisted packages             35 curated patterns
   6.  Removing leftover bloatware reg keys
   7.  Restoring whitelisted apps                re-registers anything that went missing
 
@@ -63,8 +62,8 @@ locked to administrators on every run (ADDENDUM 8).
   12. Removing 3D Objects from Explorer
   13. Stopping Edge hijacking PDFs
   15. Showing seconds in the system clock
-  23. Disabling the On-Screen Keyboard
-  24. Disabling Aero Shake
+  22. Disabling the On-Screen Keyboard
+  23. Disabling Aero Shake
   49. Setting visual effects to performance     ClearType explicitly preserved
   52. Applying Explorer and system extras       nav pane, BSOD detail, Insider page; Start
                                                 "Recommended" hidden on Enterprise/Education/SE only
@@ -79,7 +78,8 @@ locked to administrators on every run (ADDENDUM 8).
   17. Optimizing the system                     responsiveness, network throttling, timeouts
   18. Disabling Fast Boot (hybrid shutdown)
   19. Unparking the CPU
-  20. Disabling Nagle's Algorithm               TcpAckFrequency=1, TcpDelAckTicks=0, TCPNoDelay=1
+  25. Disabling Nagle's Algorithm               TcpAckFrequency=1, TcpDelAckTicks=0, TCPNoDelay=1
+                                                (after the network reset since ADDENDUM 10)
   27. Setting the Ultimate Performance power plan
   28. Disabling USB/PCIe/NIC power saving       selective suspend, PCIe ASPM, NIC power saving
   29. Tuning scheduler and timer resolution     Win32PrioritySeparation=38, GlobalTimerResolutionRequests=1
@@ -90,14 +90,15 @@ locked to administrators on every run (ADDENDUM 8).
   FIRMWARE - see the caution below.
 
 ### Network
-  21. Applying the hosts blocklist              13,142 sinkholed domains, atomic swap
-  25. Resetting the local network stack         runs a private copy of net-reset-reboot.bat
+  20. Applying the hosts blocklist              13,142 sinkholed domains, atomic swap
+  24. Resetting the local network stack         runs a private copy of net-reset-reboot.bat;
+                                                static IPs, routes and DNS are put back
   26. Setting DNS to CloudFlare                 1.1.1.1 / 1.0.0.1, plus 2606:4700:4700::1111 /
                                                 ::1001 on adapters with IPv6 (after the reset now)
   39. Enabling DNS over HTTPS                   encrypts the CloudFlare queries, IPv4 and IPv6
 
 ### Security hardening
-  22. Disabling AutoRun                         AutoRun.inf -> @SYS:DoesNotExist
+  21. Disabling AutoRun                         AutoRun.inf -> @SYS:DoesNotExist
   30. Hardening SMB (v1 + guest auth)           EternalBlue transport, guest fallback
   31. Disabling LLMNR, mDNS and NetBIOS-NS      all three broadcast name protocols
   32. Hardening credential storage              WDigest off, LSA RunAsPPL on, NTLMv2 only
@@ -228,9 +229,10 @@ copy's `/verify` finds them after the reboot (ADDENDUM 8).
      every validity test then failed. It now gives up after ten attempts and
      answers "nn" for itself, taking the existing no-reboot branch.
 
-  5. DNS is forced to CloudFlare on every connected physical adapter - IPv6 too
-     where the adapter has a global IPv6 address (ADDENDUM 8). On a network that
-     requires specific DNS this breaks resolution until reverted.
+  5. DNS goes to CloudFlare on every connected physical adapter - IPv6 too where
+     the adapter has a global IPv6 address (ADDENDUM 8). Adapters with DNS set by
+     hand and domain-joined PCs are left alone (ADDENDUM 10). A network that hands
+     out its own DNS by DHCP, for local names, still loses those names.
 
   6. Two of the new security steps can stop an OLD hardware tool: the vulnerable
      driver blocklist (step 41) and the matching ASR rule (step 40) refuse
@@ -1543,3 +1545,34 @@ packages that are ~3 MB together and run nothing on their own.
 
   5. scan-harness (3951D8D9...): "ran (no refusal)", exit 0, stderr empty, for
      source CB2B1A53...8183 (pr7, 2026-10-27 16:24 local).
+
+---
+
+# ADDENDUM 10 - NOTHING LOST ON THE WAY (2026-12-24)
+
+From a review of the whole script. The three embedded .bat tools changed too; each one's
+own repository describes its changes.
+
+  - RESTORE POINT. A failed restore point used to be one red line, and the other 56
+    steps ran anyway. Now the run stops unless someone types yes. No console counts
+    as no. A new point is recognised by its number: counting them failed a good point
+    when Windows dropped an old one to make room.
+  - STATIC IP SETTINGS. The network reset put every adapter on DHCP, so a hand-set
+    address, gateway or persistent route was gone after the reboot. net-reset-reboot.bat
+    now saves them first, puts them back and reads them back to check. If they cannot
+    be read, nothing is reset. If something is missing after the reboot:
+    `net-reset-reboot.bat /restore`. A WinHTTP proxy is still cleared, and is now
+    written to the log first. NOT TESTED on Windows 11: whether the address is still
+    there after the reboot. Tested on Server 2022 and 2025, without a reboot.
+  - EXIT CODES. A failing DISM, bcdedit or powercfg call reported OK, because
+    PowerShell does not treat a failed .exe as an error. Those steps now show PARTIAL.
+    sfc is not included: its exit codes are not documented.
+  - .NET 3.5 installs with /NoRestart, so DISM cannot stop to ask about a reboot.
+  - Nagle's Algorithm is switched off after the network reset, not before it. Both
+    write under the same Tcpip key.
+  - DNS set by hand stays. CloudFlare used to replace it on every run, right after the
+    network reset had put it back. A domain-joined PC is left alone completely.
+  - Spotify, Minecraft, Dolby, Get Help and Media Player (ZuneMusic) are off the removal
+    list. Every run removed them again, also when you had installed them yourself.
+  - AllowCortana=0 was only written if its key existed, which on a clean install it
+    does not. Now the key is created.
