@@ -3325,7 +3325,7 @@ Function Set-CloudFlareDNS {
         #still adds the IPv6 pair if IPv6 has arrived since.
         $mine = @(foreach ($stack in 'Tcpip', 'Tcpip6') {
             $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$stack\Parameters\Interfaces\$($Adapter.InterfaceGuid)"
-            [string](Invoke-Silently { (Get-ItemProperty -LiteralPath $key -Name NameServer -ErrorAction Stop).NameServer }) -split '[,\s]+' |
+            [string](Invoke-Silently { (Get-ItemProperty -LiteralPath $key -Name NameServer -ErrorAction Stop).NameServer }) -split '[,\s\0]+' |
                 Where-Object { $_ -and $_ -notin $CloudFlare }
         })
         if ($mine.Count) {
@@ -18474,6 +18474,7 @@ goto :eof
 :: cleaned when its last folder is named Temp or Tmp. Anything else - a custom
 :: scratch folder, a per-session \Temp\2 - is left alone. %LOCALAPPDATA%\Temp
 :: is its own target and is cleaned either way.
+if not defined TEMP goto :eof
 set "_T=%TEMP%"
 if "%_T:~-1%"=="\" set "_T=%_T:~0,-1%"
 set "_TL="
@@ -18498,16 +18499,19 @@ if "%_CD:~3%"=="" (
     call :Log "  REFUSED (drive root): %_CD%"
     goto :eof
 )
+if not exist "%_CD%\" goto :eof
 :: A folder can be a link to somewhere else entirely, and any program can turn
 :: one of your own temp folders into one. This runs as administrator, so a link
 :: is refused: the target itself, or any folder above it inside your profile.
 set "_LP=%_CD%"
 :LinkWalk
-set "_LA="
+:: The dash keeps _LA defined: replacing text in an empty variable leaves cmd
+:: with a line it cannot parse, and the whole script stops there.
+set "_LA=-"
 set "_LN="
-for %%L in ("%_LP%") do set "_LA=%%~aL"
+for %%L in ("%_LP%") do set "_LA=-%%~aL"
 for %%L in ("%_LP%") do set "_LN=%%~dpL"
-if defined _LA if not "%_LA:l=%"=="%_LA%" (
+if not "%_LA:l=%"=="%_LA%" (
     call :Log "  REFUSED (a link, not a real folder): %_LP%"
     goto :eof
 )
@@ -18522,7 +18526,6 @@ for %%X in ("%SystemRoot%" "%SystemRoot%\System32" "%SystemDrive%\Users" "%Progr
         goto :eof
     )
 )
-if not exist "%_CD%\" goto :eof
 :: Skip folders already handled this pass (%TEMP% and %LOCALAPPDATA%\Temp are often one folder)
 set "_KEY=%_CD:\=_%"
 set "_KEY=%_KEY::=%"
@@ -18534,8 +18537,8 @@ if defined DRYRUN (
     powershell -NoProfile -Command "$i=@(Get-ChildItem -LiteralPath $env:_CD -Recurse -Force -File -EA SilentlyContinue); $s=0; foreach($f in $i){$s+=$f.Length}; Add-Content -LiteralPath $env:TALLY -Value $s; $r='     {0,-28}{1,10:N1} MB{2,8} files' -f $env:_LBL, ($s/1MB), $i.Count; Add-Content -LiteralPath $env:ROWS -Value $r" >nul 2>&1
     goto :eof
 )
-:: No /s on del: it would walk into any link inside the folder and delete what
-:: that points at. rd /s takes the subfolders, and removes a link as a link.
+:: del takes the loose files. rd /s takes the subfolders, and removes a link
+:: inside them as a link, leaving what it points at alone.
 :: /a and the second loop are for hidden files and folders, which plain del and
 :: for /d both skip. The first loop stays for names dir cannot pass on intact.
 del /a /f /q "%_CD%\*" >nul 2>&1
@@ -19127,8 +19130,9 @@ if "%FAILS%"=="0" (
     echo   All %STEPNUM% steps completed without errors.
 ) else (
     echo   %STEPNUM% steps run, %FAILS% reported an error - check the log.
-    echo   Some errors are normal here, e.g. renewing a lease before the
-    echo   reboot has re-armed the Winsock catalog.
+    echo   Some errors are normal here. The two TCP/IP resets often report one:
+    echo   Windows refuses a single entry and resets the rest. Renewing a lease
+    echo   can fail too, until the reboot has re-armed the Winsock catalog.
 )
 echo   Log: %LOG%
 echo ===============================================================
@@ -19142,7 +19146,7 @@ if "%RC%"=="3" (
     echo   SOME STATIC SETTINGS WERE NOT PUT BACK. The log names them. After
     echo   the reboot, run:  net-reset-reboot.bat /restore
 )
-if "%RC%"=="0" if not "%HAS_STATIC_IP%%HAS_STATIC_DNS%"=="00" echo   Your static settings were put back. /verify checks they stuck.
+if "%RC%%DRYRUN%"=="00" if not "%HAS_STATIC_IP%%HAS_STATIC_DNS%"=="00" echo   Your static settings were put back. /verify checks they stuck.
 echo.
 echo   Once it is back up, run:  net-reset-reboot.bat /verify
 echo   That re-runs the checks above and appends them to the same log,
@@ -19445,7 +19449,7 @@ exit /b 0
 rem  :capture_dns - list adapters with hand-set DNS as  name|servers|guid,
 rem  one line for IPv4 and one for IPv6. The restore goes by the guid.
 :capture_dns
-powershell -NoProfile -Command "Get-NetAdapter | ForEach-Object { foreach ($v in 'Tcpip', 'Tcpip6') { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $v + '\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = [string](Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; $ns = (@($ns -split '[,\s]+' | Where-Object { $_ }) -join ','); if ($ns) { $_.Name + '|' + $ns + '|' + $_.InterfaceGuid } } }" > "%DNSBAK%" 2>nul
+powershell -NoProfile -Command "Get-NetAdapter | ForEach-Object { foreach ($v in 'Tcpip', 'Tcpip6') { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $v + '\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = [string](Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; $ns = (@($ns -split '[,\s\0]+' | Where-Object { $_ }) -join ','); if ($ns) { $_.Name + '|' + $ns + '|' + $_.InterfaceGuid } } }" > "%DNSBAK%" 2>nul
 exit /b 0
 
 rem  :show_dns - print the static DNS servers as they stand right now
@@ -19500,7 +19504,7 @@ rem  vague failure. Now each is tried on its own, the log names the ones that
 rem  fail, and the dns-static file stays so /restore can try again. By guid
 rem  where the line has one: a name with an accent in it does not survive
 rem  the trip through a cmd redirect. Older files have only the name.
-powershell -NoProfile -Command "$ad = @(Get-NetAdapter); $bad = @(); foreach ($line in Get-Content -LiteralPath $env:DNSBAK) { $a, $s, $g = $line -split '\|'; try { $n = $ad | Where-Object { ($g -and $_.InterfaceGuid -eq $g) -or (-not $g -and $_.Name -eq $a) } | Select-Object -First 1; if (-not $n) { throw 'adapter not present' }; Set-DnsClientServerAddress -InterfaceIndex $n.ifIndex -ServerAddresses ($s -split ',') -ErrorAction Stop; '    ok: ' + $n.Name + ' -> ' + $s } catch { $bad += $a; '    FAILED: ' + $a + ' - ' + $_.Exception.Message.Split([char]10)[0] } }; if ($bad.Count) { '    could not restore: ' + ($bad -join ', '); exit 1 }" >>"%LOG%" 2>&1
+powershell -NoProfile -Command "$ad = @(Get-NetAdapter); $bad = @(); foreach ($line in Get-Content -LiteralPath $env:DNSBAK) { $a, $s, $g = $line -split '\|'; try { $n = $ad | Where-Object { ($g -and $_.InterfaceGuid -eq $g) -or (-not $g -and $_.Name -eq $a) } | Select-Object -First 1; if (-not $n) { throw 'adapter not present' }; Set-DnsClientServerAddress -InterfaceIndex $n.ifIndex -ServerAddresses @($s -split '[,\0]+' | Where-Object { $_ }) -ErrorAction Stop; '    ok: ' + $n.Name + ' -> ' + $s } catch { $bad += $a; '    FAILED: ' + $a + ' - ' + $_.Exception.Message.Split([char]10)[0] } }; if ($bad.Count) { '    could not restore: ' + ($bad -join ', '); exit 1 }" >>"%LOG%" 2>&1
 if errorlevel 1 (
     set /a FAILS+=1
     set "RC=3"
@@ -19528,9 +19532,10 @@ if "%DRYRUN%"=="1" (
     exit /b 0
 )
 %CMD% >>"%LOG%" 2>&1
-if errorlevel 1 (
+set "STEPRC=!errorlevel!"
+if not "!STEPRC!"=="0" (
     set /a FAILS+=1
-    echo      [FAIL] exit code !errorlevel!
+    echo      [FAIL] exit code !STEPRC!
     >>"%LOG%" echo     result: FAILED
 ) else (
     echo      [ ok ]
@@ -20339,7 +20344,7 @@ exit /b 0
 
 rem  :capture_dns - list adapters with hand-set DNS as  name|servers
 :capture_dns
-powershell -NoProfile -Command "Get-NetAdapter -ErrorAction SilentlyContinue | ForEach-Object { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = (Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; if ($ns) { $_.Name + '|' + $ns } }" > "%DNSTMP%" 2>nul
+powershell -NoProfile -Command "Get-NetAdapter -ErrorAction SilentlyContinue | ForEach-Object { $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $_.InterfaceGuid; $ns = [string](Get-ItemProperty -Path $p -Name NameServer -ErrorAction SilentlyContinue).NameServer; $ns = (@($ns -split '[,\s\0]+' | Where-Object { $_ }) -join ','); if ($ns) { $_.Name + '|' + $ns } }" > "%DNSTMP%" 2>nul
 exit /b 0
 
 rem  :show_dns - print the static DNS servers as they stand right now
@@ -20437,9 +20442,10 @@ if "%DRYRUN%"=="1" (
     exit /b 0
 )
 %CMD% >>"%LOG%" 2>&1
-if errorlevel 1 (
+set "STEPRC=!errorlevel!"
+if not "!STEPRC!"=="0" (
     set /a FAILS+=1
-    echo      [FAIL] exit code !errorlevel!
+    echo      [FAIL] exit code !STEPRC!
     >>"%LOG%" echo     result: FAILED
 ) else (
     echo      [ ok ]
