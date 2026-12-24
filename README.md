@@ -24,13 +24,19 @@ and a full real run logged no detection. Which edit mattered, and why Defender c
 that label, is **not known** - so a future edit could bring it back. It was checked
 again on 2026-10-22 against the file with the ExtraTweaks merge and the refreshed
 blocklist, and still scanned clean, and again on 2026-10-23 for the security-hardening
-update, which changed both embedded `.bat` files. If the script is ever refused at parse time with
+update, which changed both embedded `.bat` files. The safety fixes of 2026-12-24 changed
+all three `.bat` files. A scan on a Windows Server 2025 machine found nothing, but
+real-time protection was off there and the last blocklist refresh came after it. If the script is ever refused at parse time with
 real-time protection on, that is what happened. See FEATURES.md, KNOWN LIMITS 1.
 
 Beyond that: this script makes **substantial, persistent changes** to a Windows
 install. It is designed for a machine you have just reformatted and are willing to
 reformat again. Do not run it on a machine that matters without reading
 FEATURES.md first and taking a restore point.
+
+**If you use a static IP address,** write it down first. The network reset saves it and
+puts it back, but whether it is still there after the reboot has not been tested on
+Windows 11. If it is gone, run `net-reset-reboot.bat /restore` from the Desktop.
 
 ## What it does
 

@@ -1562,7 +1562,8 @@ own repository describes its changes.
     now saves them first, puts them back and reads them back to check. If they cannot
     be read, nothing is reset. If something is missing after the reboot:
     `net-reset-reboot.bat /restore`. A WinHTTP proxy is still cleared, and is now
-    written to the log first.
+    written to the log first. NOT TESTED on Windows 11: whether the address is still
+    there after the reboot. Tested on Server 2022 and 2025, without a reboot.
   - EXIT CODES. A failing DISM, bcdedit or powercfg call reported OK, because
     PowerShell does not treat a failed .exe as an error. Those steps now show PARTIAL.
     sfc is not included: its exit codes are not documented.
