@@ -47,7 +47,10 @@ foreach ($web in $false, $true) {
     if ($web) { Set-Content -LiteralPath $stub -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
     foreach ($v in $run) { foreach ($key in '', 'Y') {
         Remove-Item -LiteralPath $mark -ErrorAction SilentlyContinue
-        $out = Invoke-Line $v.Command.Replace('%1', $stub) $key
+        #Windows 10's own command breaks on an apostrophe in the path, so this one has none.
+        $plain = Join-Path $env:RUNNER_TEMP 'winGG10&11.ps1'
+        [IO.File]::Copy($stub, $plain, $true)
+        $out = Invoke-Line $v.Command.Replace('%1', $plain) $key
         "  downloaded=$web key='$key' started=$(Test-Path -LiteralPath $mark)"
         $out -split "`r?`n" | Select-Object -First 12 | ForEach-Object { "      | $_" }
     } }
@@ -71,4 +74,27 @@ foreach ($vt in $false, $true) {
     try { redundantColors } finally { [Console]::SetOut($old) }
     Check "colour codes printed only where the window understands them (VT $vt)" (($w.ToString() -match '38;5;13m') -eq $vt)
 }
+
+'--- PROTOTYPE: the same script as one double-click file'
+$head = @'
+<# :
+@echo off
+setlocal DisableDelayedExpansion
+set "NoDefaultCurrentDirectoryInExePath=1"
+set "SELF=%~f0"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText($env:SELF)))"
+exit /b %errorlevel%
+#>
+'@ -replace "`r?`n", "`r`n"
+$utf8 = New-Object Text.UTF8Encoding $false
+$one = Join-Path $dir 'Win & GG.cmd'
+[IO.File]::WriteAllText($one, $head + "`r`n" + [IO.File]::ReadAllText($stub), $utf8)
+Remove-Item -LiteralPath $mark -ErrorAction SilentlyContinue
+$out = Invoke-Line ('"{0}\System32\cmd.exe" /d /s /c ""{1}""' -f $env:SystemRoot, $one) ''
+"  started=$(Test-Path -LiteralPath $mark)"; $out -split "`r?`n" | Select-Object -First 8 | ForEach-Object { "      | $_" }
+$full = Join-Path $env:RUNNER_TEMP 'full.cmd'
+[IO.File]::WriteAllText($full, $head + "`r`n" + [IO.File]::ReadAllText($path), $utf8)
+$e = $null; [void][Management.Automation.Language.Parser]::ParseFile($full, [ref]$null, [ref]$e); "  full version: $($e.Count) parse errors, $((Get-Item $full).Length) bytes"
+$mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+foreach ($f in $path, $full) { & $mp -Scan -ScanType 3 -File $f -DisableRemediation | Select-Object -Last 2; "  exit $LASTEXITCODE" }
 if ($bad) { exit 1 }
