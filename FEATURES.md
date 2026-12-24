@@ -90,7 +90,7 @@ locked to administrators on every run (ADDENDUM 8).
   FIRMWARE - see the caution below.
 
 ### Network
-  20. Applying the hosts blocklist              13,108 sinkholed domains, atomic swap
+  20. Applying the hosts blocklist              13,142 sinkholed domains, atomic swap
   24. Resetting the local network stack         runs a private copy of net-reset-reboot.bat;
                                                 static IPs, routes and DNS are put back
   26. Setting DNS to CloudFlare                 1.1.1.1 / 1.0.0.1, plus 2606:4700:4700::1111 /
@@ -288,7 +288,7 @@ CHANGED 2026-10-23 (ADDENDUM 8): the vulnerable-driver blocklist is now switched
 by step 41. That is the direction anti-cheats want, not a conflict. Everything else in
 the list above is still untouched, and step 57 reports it.
 
-The 13,108-entry hosts blocklist was checked against gaming and anti-cheat
+The 13,142-entry hosts blocklist was checked against gaming and anti-cheat
 domains. Steam, Riot, Battle.net, Epic, EasyAntiCheat, BattlEye, FACEIT,
 Discord, Xbox Live and the GPU vendors all resolve normally. The only genuine
 game domain blocked is mangler3/4.generals.ea.com - Command & Conquer Generals
@@ -1167,6 +1167,22 @@ which is what 26200 is).
 Re-scanned after the refresh (2026-10-22 18:36): scan-harness.ps1 against the
 refreshed file (sha256 CFD881C8...EB1B) ran with no refusal. The wrapped hash
 B1000579... was recomputed off-box and matches, so that exact file was scanned.
+
+## BLOCKLIST REFRESHED (2026-12-24)
+
+Replaced with the someonewhocares.org/hosts/zero revision stamped
+"Tue, 22 Dec 2026 at 17:37:49 GMT" (was 15 Oct 2026). Upstream added 36 domains and
+dropped two (vibrantmedia.com and www.vibrantmedia.com). 13,121 upstream domains, plus
+the 21 in #<other> = 13,142 unique, and the run prints 13,148 entries. Same method as
+before:
+  - #<other> is put back unchanged, straight after #</localhost>. Still zero
+    overlap with upstream, so all 21 stay.
+  - Every upstream entry points at 0.0.0.0, apart from the standard localhost /
+    broadcast / IPv6 lines. No line starts with '@.
+  - None of the hosts this script downloads from is blocked, nor are the usual Windows
+    Update, Store, sign-in, anti-cheat and game launcher names.
+  - The licence wording upstream is unchanged and matches what the header quotes.
+Checked with PowerShell 7 on Linux, not on Windows. Not rescanned with scan-harness.ps1.
 
 ## STILL TO VERIFY
 

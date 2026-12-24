@@ -50,7 +50,7 @@
 ###################################################################
 ###################################################################
 ##                                                               ##
-##           LAST EDITED : 10 - 27 - 2026 03:46:30 P.M.          ##
+##           LAST EDITED : 12 - 24 - 2026 03:41:00 A.M.          ##
 ##                          Version 25H2                         ##
 ##                                                               ##
 ###################################################################
@@ -4720,7 +4720,7 @@ $script:MNNSSMBlocklist = @'
 # Please forward any additions, corrections or comments by email to
 # hosts@someonewhocares.org
 
-# Last updated: Thu, 15 Oct 2026 at 17:57:51 GMT
+# Last updated: Tue, 22 Dec 2026 at 17:37:49 GMT
 
 # Use this file to prevent your computer from connecting to selected
 # internet hosts. This is an easy and effective way to protect you from 
@@ -6335,6 +6335,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 badsender.fr
 0.0.0.0 bagaboo-bags.fr
 0.0.0.0 bagagescabine.fr
+0.0.0.0 balancemastercardgiftcard.com
 0.0.0.0 bannerbuzz.fr
 0.0.0.0 bannersnack.fr
 0.0.0.0 baselabo.heteml.net
@@ -6369,9 +6370,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 bighow.net
 0.0.0.0 bioware.fr
 0.0.0.0 biserka.xyz
-0.0.0.0 bitcoin-upappl.com
-0.0.0.0 bitcoinexchangemonero.com
-0.0.0.0 bitcoinplus.com
 0.0.0.0 bitsoin.fr
 0.0.0.0 biucosmetics.fr
 0.0.0.0 bizlawpoint.com
@@ -6393,6 +6391,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 bornprix.fr
 0.0.0.0 bougyuestelecom.fr
 0.0.0.0 boujois.fr
+0.0.0.0 bouncemultiple.pro
 0.0.0.0 boursidirect.fr
 0.0.0.0 bousedirect.fr
 0.0.0.0 boutique-papillon.fr
@@ -6542,11 +6541,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 codelogic.fr
 0.0.0.0 codeotel.com
 0.0.0.0 coderexception.com
-0.0.0.0 coin-have.com
-0.0.0.0 coin-hive.com
-0.0.0.0 coinerra.com
-0.0.0.0 coinhive.com
-0.0.0.0 coinimp.com
 0.0.0.0 coldcertainchannel.com
 0.0.0.0 coldpacific.com
 0.0.0.0 colisismo.fr
@@ -6597,7 +6591,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 crouslyon.fr
 0.0.0.0 crpo.fr
 0.0.0.0 crrect.sa.com
-0.0.0.0 crypto-loot.com
 0.0.0.0 ctmsapp.com
 0.0.0.0 ctziogas.gr
 0.0.0.0 cuder.fr
@@ -6671,8 +6664,10 @@ ff02::3		ip6-allhosts
 0.0.0.0 dontacos.fr
 0.0.0.0 dooror.com
 0.0.0.0 doors.co.kr
+0.0.0.0 doxbin.com
 0.0.0.0 dpflyingoncs.top
 0.0.0.0 dragonfly-express.duckdns.org
+0.0.0.0 dragonfly-servic.duckdns.org
 0.0.0.0 dsbzk.comfortykive.xyz
 0.0.0.0 dsfdsfxcfddsf.blob.core.windows.net
 0.0.0.0 dtcc.fr
@@ -6887,6 +6882,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 gtamoding.fr
 0.0.0.0 gtiruto.shop
 0.0.0.0 guangjiemiao.com
+0.0.0.0 guestenviteesign.vu
 0.0.0.0 guidelon.fr
 0.0.0.0 guiltygear.fr
 0.0.0.0 guthealth.sa.com
@@ -7274,6 +7270,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 mightyfungi.fr
 0.0.0.0 mije.fr
 0.0.0.0 mikvr.comfortykive.xyz
+0.0.0.0 millida.net
 0.0.0.0 mimikacooney.acemlnc.com
 0.0.0.0 mindshareworld.fr
 0.0.0.0 mineacraft.fr
@@ -7282,14 +7279,8 @@ ff02::3		ip6-allhosts
 0.0.0.0 minecraftr.fr
 0.0.0.0 minecraftt.fr
 0.0.0.0 minefieald.fr
-0.0.0.0 minemytraffic.com
 0.0.0.0 minence.fr
 0.0.0.0 minencraft.fr
-0.0.0.0 miner.pr0gramm.com
-0.0.0.0 minero-proxy-01.now.sh
-0.0.0.0 minero-proxy-02.now.sh
-0.0.0.0 minero-proxy-03.now.sh
-0.0.0.0 minero.pw
 0.0.0.0 minr.pw
 0.0.0.0 mipay.fr
 0.0.0.0 mipsa.ciae.ac.cn
@@ -7439,6 +7430,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 openinternetexchange.net
 0.0.0.0 openoverflow.com
 0.0.0.0 optionmodifycanitem.info
+0.0.0.0 orange-dragonfly.staticdomains.app
 0.0.0.0 orange.npix.net
 0.0.0.0 orangemali.fr
 0.0.0.0 orangf.fr
@@ -7632,6 +7624,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 renov-landes.fr
 0.0.0.0 rentacars.fr
 0.0.0.0 rentamotorcycle.fr
+0.0.0.0 reschedulepack1029.com
 0.0.0.0 resetcibc-logincibc.com
 0.0.0.0 residence.bunkerhilltradingco.info
 0.0.0.0 reskins.fr
@@ -7761,6 +7754,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 sociagil.fr
 0.0.0.0 societegernerale.fr
 0.0.0.0 societergenerale.fr
+0.0.0.0 socrepes.shop
 0.0.0.0 sofaglobal.best
 0.0.0.0 sofia.whatcaniseeinkiev.info
 0.0.0.0 software-updates.co
@@ -7785,6 +7779,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 spotchannel02.com
 0.0.0.0 srothuynguyen.com
 0.0.0.0 ssephora.fr
+0.0.0.0 stablereealgift.com
 0.0.0.0 stackoverflow.xyz
 0.0.0.0 star-iptv.fr
 0.0.0.0 starbuckssurvey.life
@@ -8048,18 +8043,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 wpad # For reference: https://www.youtube.com/watch?v=uwsykPWa5Lc
 0.0.0.0 wpcgt.comfortykive.xyz
 0.0.0.0 wrontonshatbona.pro
-0.0.0.0 ws05.crypto-loot.com
-0.0.0.0 ws06.crypto-loot.com
-0.0.0.0 ws07.crypto-loot.com
-0.0.0.0 ws08.crypto-loot.com
-0.0.0.0 ws09.crypto-loot.com
-0.0.0.0 ws23.crypto-loot.com
-0.0.0.0 ws24.crypto-loot.com
-0.0.0.0 ws25.crypto-loot.com
-0.0.0.0 ws42.crypto-loot.com
-0.0.0.0 ws48.crypto-loot.com
-0.0.0.0 ws49.crypto-loot.com
-0.0.0.0 ws50.crypto-loot.com
 0.0.0.0 wwnc.xyz
 0.0.0.0 www.316ee.com
 0.0.0.0 www.7zip.fr
@@ -8233,7 +8216,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 www.clubplanning.com
 0.0.0.0 www.coconutsport.com
 0.0.0.0 www.codeademy.com
-0.0.0.0 www.coinimp.com
 0.0.0.0 www.colleyvillepapershredding.com
 0.0.0.0 www.combinebasic.com
 0.0.0.0 www.comfortykive.xyz
@@ -10352,12 +10334,16 @@ ff02::3		ip6-allhosts
  
 #0.0.0.0 aax-eu.amazon-adsystem.com 	# may interfere with Amazon ad preferences
 #0.0.0.0 s.amazon-adsystem.com	# may interfere with Amazon ad preferences
+0.0.0.0 0.jump.shinyalto.pro
+0.0.0.0 0.lift.openhorse.me
 0.0.0.0 0101011.com
 0.0.0.0 0427d7.se
 0.0.0.0 0d79ed.r.axf8.net
 0.0.0.0 0pn.ru
 0.0.0.0 0qizz.super-promo.hoxo.info
 0.0.0.0 1.allyes.com.cn
+0.0.0.0 1.jump.shinyalto.pro
+0.0.0.0 1.lift.openhorse.me
 0.0.0.0 10.im.cz
 0.0.0.0 104231.dtiblog.com
 0.0.0.0 1097834592.rsc.cdn77.org
@@ -10368,6 +10354,8 @@ ff02::3		ip6-allhosts
 0.0.0.0 15.basebanner.com
 0.0.0.0 15.taboola.com
 0.0.0.0 1l-view.mail.ru
+0.0.0.0 2.jump.shinyalto.pro
+0.0.0.0 2.lift.openhorse.me
 0.0.0.0 2.marketbanker.com
 0.0.0.0 2.speedknow.co
 0.0.0.0 207-87-18-203.wsmg.digex.net
@@ -10383,27 +10371,41 @@ ff02::3		ip6-allhosts
 0.0.0.0 2975c.v.fwmrm.net
 0.0.0.0 2leep.com
 0.0.0.0 2perc.info
+0.0.0.0 3.jump.shinyalto.pro
+0.0.0.0 3.lift.openhorse.me
 0.0.0.0 321cba.com
 0.0.0.0 32red.it
 0.0.0.0 33across-match.dotomi.com
 0.0.0.0 360ads.com
 0.0.0.0 3fns.com
+0.0.0.0 4.jump.shinyalto.pro
+0.0.0.0 4.lift.openhorse.me
 0.0.0.0 411playz.com
 0.0.0.0 4c28d6.r.axf8.net
 0.0.0.0 4qinvite.4q.iperceptions.com
 0.0.0.0 4th3d48.com
+0.0.0.0 5.jump.shinyalto.pro
+0.0.0.0 5.lift.openhorse.me
+0.0.0.0 6.jump.shinyalto.pro
+0.0.0.0 6.lift.openhorse.me
 0.0.0.0 6159.genieessp.com
 0.0.0.0 6kup12tgxx.com
+0.0.0.0 7.jump.shinyalto.pro
+0.0.0.0 7.lift.openhorse.me
 0.0.0.0 7500.com
 0.0.0.0 76.a.boom.ro
 0.0.0.0 7adpower.com
 0.0.0.0 7bpeople.com
 0.0.0.0 7xc4n.com
+0.0.0.0 8.jump.shinyalto.pro
+0.0.0.0 8.lift.openhorse.me
 0.0.0.0 820.joomsearch.com
 0.0.0.0 829331534d183e7d1f6a-8d91cc88b27b979d0ea53a10ce8855ec.r96.cf5.rackcdn.com
 0.0.0.0 85103.hittail.com
 0.0.0.0 8574dnj3yzjace8c8io6zr9u3n.hop.clickbank.net
 0.0.0.0 888casino.com
+0.0.0.0 9.jump.shinyalto.pro
+0.0.0.0 9.lift.openhorse.me
 0.0.0.0 961.com
 0.0.0.0 9cd76b4462bb.com
 0.0.0.0 AUSpolice.com
@@ -10447,6 +10449,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 a.mktw.net
 0.0.0.0 a.o333o.com
 0.0.0.0 a.prisacom.com
+0.0.0.0 a.pub.network
 0.0.0.0 a.rad.live.com
 0.0.0.0 a.rad.msn.com
 0.0.0.0 a.slunecnice.cz
@@ -12057,6 +12060,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 api.adlure.net
 0.0.0.0 api.affinesystems.com
 0.0.0.0 api.airpush.com
+0.0.0.0 api.btloader.com
 0.0.0.0 api.content-ad.net
 0.0.0.0 api.content.ad
 0.0.0.0 api.linkgist.com
@@ -12168,6 +12172,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 b.grabo.bg
 0.0.0.0 b.liquidustv.com
 0.0.0.0 b.myspace.com
+0.0.0.0 b.pub.network
 0.0.0.0 b.rad.live.com
 0.0.0.0 b.rad.msn.com
 0.0.0.0 b.recwwcc5.info
@@ -12365,6 +12370,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 bs.url.tw
 0.0.0.0 bsnj.eyeblaster.akadns.net
 0.0.0.0 btbuyerapp.com
+0.0.0.0 btloader.com
 0.0.0.0 budapest1873.net
 0.0.0.0 buf.lemonde.fr
 0.0.0.0 bufetgarrigosa.com
@@ -12425,6 +12431,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 c.ph.msn.com
 0.0.0.0 c.prodigy.msn.com
 0.0.0.0 c.pt.msn.com
+0.0.0.0 c.pub.network
 0.0.0.0 c.ru.msn.com
 0.0.0.0 c.se.msn.com
 0.0.0.0 c.seznam.cz
@@ -12817,6 +12824,7 @@ ff02::3		ip6-allhosts
 0.0.0.0 d.cntv.cn
 0.0.0.0 d.company-target.com
 0.0.0.0 d.getaccss.com
+0.0.0.0 d.pub.network
 0.0.0.0 d.sspcash.adxcore.com
 0.0.0.0 d1.zedo.com
 0.0.0.0 d10.zedo.com
@@ -15737,7 +15745,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 vht.tradedoubler.com
 0.0.0.0 viamichelin.cdn11.contentabc.com
 0.0.0.0 viamichelin.media.trafficjunky.net
-0.0.0.0 vibrantmedia.com
 0.0.0.0 vice-ads-cdn.vice.com
 0.0.0.0 victorlutte.cl
 0.0.0.0 vidamsag.postr.hu
@@ -16616,7 +16623,6 @@ ff02::3		ip6-allhosts
 0.0.0.0 www.vandenberghider.plus.com
 0.0.0.0 www.vanguard-art.com
 0.0.0.0 www.veritaspartners.co.jp
-0.0.0.0 www.vibrantmedia.com
 0.0.0.0 www.victorlutte.cl
 0.0.0.0 www.victory1999.com
 0.0.0.0 www.videoconverterhd.com
@@ -17888,6 +17894,38 @@ ff02::3		ip6-allhosts
 0.0.0.0 zyrtec.3.p2l.info
 0.0.0.0 zyrtec.4.p2l.info
 #</wiki-spam-sites>
+
+#<Crypto sites>
+
+0.0.0.0 bitcoin-upappl.com
+0.0.0.0 bitcoinexchangemonero.com
+0.0.0.0 bitcoinplus.com
+0.0.0.0 coin-have.com
+0.0.0.0 coin-hive.com
+0.0.0.0 coinerra.com
+0.0.0.0 coinhive.com
+0.0.0.0 coinimp.com
+0.0.0.0 crypto-loot.com
+0.0.0.0 minemytraffic.com
+0.0.0.0 miner.pr0gramm.com
+0.0.0.0 minero-proxy-01.now.sh
+0.0.0.0 minero-proxy-02.now.sh
+0.0.0.0 minero-proxy-03.now.sh
+0.0.0.0 minero.pw
+0.0.0.0 ws05.crypto-loot.com
+0.0.0.0 ws06.crypto-loot.com
+0.0.0.0 ws07.crypto-loot.com
+0.0.0.0 ws08.crypto-loot.com
+0.0.0.0 ws09.crypto-loot.com
+0.0.0.0 ws23.crypto-loot.com
+0.0.0.0 ws24.crypto-loot.com
+0.0.0.0 ws25.crypto-loot.com
+0.0.0.0 ws42.crypto-loot.com
+0.0.0.0 ws48.crypto-loot.com
+0.0.0.0 ws49.crypto-loot.com
+0.0.0.0 ws50.crypto-loot.com
+0.0.0.0 www.coinimp.com
+#</crypto sites>
 
 #<Windows10>
 
