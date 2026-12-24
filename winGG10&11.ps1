@@ -97,6 +97,7 @@
 ##  New-ElevatedCmd                 cmd.exe through UAC with fixed, checked arguments
 ##  New-PathSafeCmd                 context-menu command that passes the path as data
 ##  Test-SecureStringEqual          compare two SecureStrings with no managed copies
+##  Start-Elevated                  start this script again as administrator, window kept open
 ##  Close-ScriptWindow              close the console a few seconds after the run
 ##  Write-Gradient                  write a line in a colour gradient
 ##  Show-ArtReveal                  animated in-place reveal of the ASCII art
@@ -388,7 +389,8 @@ Function redundantColors {
     )
 
 
-    #Path 1: VT. Silent no-op anywhere it is not understood.
+    #Path 1: VT, only where the probe below found it. ISE prints the codes as text above the
+    #banner instead of obeying them, so there path 2 does the work alone.
     try {
         $vt = @{
             'Black' = 0; 'DarkRed' = 1; 'DarkGreen' = 2; 'DarkYellow' = 3
@@ -398,7 +400,7 @@ Function redundantColors {
         }
         $fg = "$Foreground"
         $bg = "$Background"
-        if ($vt.ContainsKey($fg) -and $vt.ContainsKey($bg)) {
+        if ($script:VTOK -and $vt.ContainsKey($fg) -and $vt.ContainsKey($bg)) {
             $esc = [char]27
             [Console]::Write($esc + '[38;5;' + $vt[$fg] + 'm' + $esc + '[48;5;' + $vt[$bg] + 'm')
         }
@@ -437,6 +439,8 @@ Function Close-ScriptWindow {
     #Only the two NO-REBOOT branches call this. The reboot branches hand off to Restart-Computer,
     #which takes the window with it.
     param([int]$Seconds = 3)
+    #In ISE the process is the editor, and ending it would take your open files with it.
+    if ($Host.Name -ne 'ConsoleHost') { Write-Host '  Finished.' -ForegroundColor DarkGray; return }
     Write-Host ''
     for ($i = $Seconds; $i -ge 1; $i--) {
         Write-Host "  Closing in $i. . ." -ForegroundColor DarkGray
@@ -514,7 +518,8 @@ try {
     }
     $vtH = [Win32.VTNative]::GetStdHandle(-11)
     [uint32]$vtM = 0
-    if ([Win32.VTNative]::GetConsoleMode($vtH, [ref]$vtM)) {
+    #ISE has a hidden console once it has run a console program, so a console mode alone is no proof.
+    if ($Host.Name -eq 'ConsoleHost' -and [Win32.VTNative]::GetConsoleMode($vtH, [ref]$vtM)) {
         if ([Win32.VTNative]::SetConsoleMode($vtH, $vtM -bor 0x0004)) { $script:VTOK = $true }
     }
 } catch { $script:VTOK = $false }
@@ -1271,6 +1276,22 @@ Function Remove-WorkFolder {
     $script:WorkFolder = $null
 }
 
+Function Start-Elevated {
+    #Starts this script again as administrator, under Windows PowerShell 5.1. Bypass counts for that
+    #one process and changes no setting. -NoExit keeps the new window open when the script stops
+    #early, so the reason can be read; a finished run ends the process itself (Close-ScriptWindow).
+    #If you say no to the Windows prompt, the reason stays on screen here.
+    #Full path, not "powershell.exe": the name is looked up through App Paths and PATH, and the
+    #per-user entries of both are writable without elevation.
+    try {
+        Start-Process $script:WinPSExe -ArgumentList ("-NoProfile -NoExit -ExecutionPolicy Bypass -File `"{0}`"" -f $PSCommandPath) -Verb RunAs -ErrorAction Stop
+    }
+    catch {
+        Write-Host "  Could not start as administrator: $($_.Exception.Message)" -ForegroundColor Red
+        try { [void](Read-Host -Prompt '  Nothing was changed. Press Enter to close') } catch { }
+    }
+}
+
 #FRAGMENT 3: run under Windows PowerShell 5.1, not PowerShell 7.
 #
 #This script leans on Get-AppxPackage / Get-AppxProvisionedPackage / Remove-AppxPackage. From
@@ -1285,7 +1306,7 @@ If ($PSVersionTable.PSEdition -eq 'Core') {
     Start-Sleep 1
     $winPS = $script:WinPSExe
     If (Test-Path $winPS) {
-        Start-Process $winPS -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -File `"{0}`"" -f $PSCommandPath) -Verb RunAs
+        Start-Elevated
         Exit
     }
     Else {
@@ -1299,9 +1320,7 @@ If (!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]:
     Write-Color "You didn't run this script as an Administrator. This script will self elevate to run as an Administrator and continue." -ForegroundColor Red -BackgroundColor Black
     Start-Sleep 1
     Write-Countdown -start 3 -delay 1000
-    #Full path, not "powershell.exe": the name is looked up through App Paths and PATH, and the
-    #per-user entries of both are writable without elevation.
-    Start-Process $script:WinPSExe -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -File `"{0}`"" -f $PSCommandPath) -Verb RunAs
+    Start-Elevated
     Exit
 }
 

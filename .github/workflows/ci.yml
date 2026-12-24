@@ -70,3 +70,19 @@ jobs:
           $h = (Get-FileHash -Algorithm SHA256 -LiteralPath 'winGG10&11.ps1').Hash
           Write-Host "SHA256 $h"
           "SHA256 of winGG10&11.ps1 as checked out (CRLF): ``$h``" >> $env:GITHUB_STEP_SUMMARY
+
+  # Windows 11 itself, and the two Server versions that share code with Windows 10 and 11.
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Starts without touching the execution policy
+        shell: powershell
+        run: .\tests\start-test.ps1
