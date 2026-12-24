@@ -53,9 +53,11 @@ Check 'script-wide variables work as they do in a .ps1' ($got[2] -eq 'same')
 Check 'knows its own path, with & ( ) % and ! in the folder name' ($got[3] -eq $cmd)
 Check 'a good run closes without waiting for a key' ($out -eq '[exit 0]')
 $out = Invoke-Stub "'reason'; exit 1"
-Check 'a run that stops early keeps the window open' ($out -match 'reason\s+\S.*\[exit 1\]')
+Check 'a run that stops early keeps the window open' ($out -match '(?s)^reason\s+\S.*\[exit 1\]$')
+"  printed: $out"
 $out = Invoke-Stub "function Broken {"
-Check 'a script Windows cannot load keeps the window open' ($out -match 'ParserError|Missing closing' -and $out -match '\[exit 1\]')
+Check 'a script Windows cannot load keeps the window open' ($out -match 'Missing closing' -and $out -match 'Press any key' -and $out -match '\[exit 1\]$')
+"  printed: $out"
 Check 'the policy of the PC is still not set' ((Get-ExecutionPolicy -Scope LocalMachine) -eq 'Undefined')
 
 '--- the restart as administrator'
